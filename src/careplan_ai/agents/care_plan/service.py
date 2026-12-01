@@ -33,7 +33,7 @@ from careplan_ai.agents.care_plan.schemas import (
     VerdictOut,
     outcomes_to_write,
 )
-from careplan_ai.agents.care_plan.standards import choking_not_recorded
+from careplan_ai.agents.care_plan.standards import choking_not_recorded, unsupported_thickening
 from careplan_ai.agents.care_plan.validation import (
     UNSUPPORTED_NAME_WARNING,
     UNSUPPORTED_NUMBER_WARNING,
@@ -394,6 +394,10 @@ async def write_outcomes(
                 continue  # no action of this plan to sit under, or said already
             if describes_recording(text) or repeats_outcome(text, kept_texts):
                 continue  # a record, not a result; or the same result again
+            if unsupported_thickening(text, session.evidence, session.pathway) is not None:
+                # Retest 28/11 (Nell): "drinks only thickened fluids" with no record saying so.
+                logger.info("care_plan_outcome_unsupported_thickening", session_id=session_id)
+                continue
             measured = [card_by_id[r] for r in refs]
             allowed = {e.id for c in measured for e in quotes[c.id]}
             ids = [i for i in dict.fromkeys(o.evidence_ids) if i in allowed]

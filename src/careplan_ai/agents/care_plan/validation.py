@@ -43,7 +43,7 @@ from careplan_ai.agents.care_plan.schemas import (
     SourceType,
     Suggestion,
 )
-from careplan_ai.agents.care_plan.standards import thickened_level
+from careplan_ai.agents.care_plan.standards import thickened_level, unsupported_thickening
 from careplan_ai.agents.care_plan.superseded import (
     cutting_food_at_level,
     describes_state,
@@ -173,25 +173,42 @@ _DESCRIPTION_KEEP = re.compile(
 )
 
 
+def _only_describes(words: str, names: list[str]) -> bool:
+    starts_with_name = any(
+        re.match(rf"{re.escape(n)}(?:['’]s)?\b", words, re.IGNORECASE) for n in names
+    )
+    return bool((_DESCRIPTION_START.match(words) or starts_with_name)
+                and not _DESCRIPTION_KEEP.search(words))
+
+
+_PREFERENCE = re.compile(
+    r"\b(?:likes?|prefers?|enjoys?|wants?|wishes|would\s+like|chooses?|favourite)\b",
+    re.IGNORECASE,
+)
+# A new sentence: after ". " and starting with a capital (a dot inside "46.8 kg" is not one).
+_NEXT_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
 def strip_descriptions(text: str, resident_name: str | None) -> str:
-    """`text` without the clauses after its first semicolon that only describe the resident."""
-    first, *rest = text.split(";")
+    """`text` without the clauses after its first semicolon, and the sentences after its first,
+    that only describe the resident (retest 28/11, Agnes - Falls: "... She is taking 4 or more
+    medicines and has lost weight recently.", "Agnes has poor vision.")."""
     names = [n for n in re.findall(r"[A-Za-z][A-Za-z'’-]*", resident_name or "") if len(n) > 1]
-    kept = [first]
-    for clause in rest:
-        words = clause.strip()
-        starts_with_name = any(
-            re.match(rf"{re.escape(n)}(?:['’]s)?\b", words, re.IGNORECASE) for n in names
-        )
-        if (_DESCRIPTION_START.match(words) or starts_with_name) and not _DESCRIPTION_KEEP.search(
-            words
-        ):
-            continue
-        kept.append(clause)
+    first_sentence, *more = _NEXT_SENTENCE.split(text.strip())
+    # A preference is person-centred care, not a reason: "She likes her tea before bed." stays.
+    kept_sentences = [first_sentence] + [
+        s for s in more
+        if _PREFERENCE.search(s) or not _only_describes(s.strip(), names)
+    ]
+    if len(kept_sentences) != len(more) + 1:
+        text = " ".join(kept_sentences)
+        if not text.rstrip().endswith((".", "!", "?")):
+            text = text.rstrip(" ;,") + "."
+    first, *rest = text.split(";")
+    kept = [first] + [c for c in rest if not _only_describes(c.strip(), names)]
     if len(kept) == len(rest) + 1:
         return text
-    out = ";".join(kept).rstrip(" ;,.") + "."
-    return out
+    return ";".join(kept).rstrip(" ;,.") + "."
 # The reason clause runs to the next comma, semicolon or full stop - a dot or comma inside a
 # number ("46.8 kg", "1,500 ml") is part of it.
 _REASON_CLAUSE = re.compile(
@@ -994,6 +1011,16 @@ def validate_draft(
                 f"Action \"{text[:80]}\" says only that equipment is arranged, and was dropped. "
                 "Say how staff use the equipment for the resident, using only details the "
                 "evidence gives."
+            )
+            continue
+        invented = unsupported_thickening(text, evidence, pathway)
+        if invented is not None:
+            # Retest 28/11 (Nell): thickened drinks the records don't give are unsafe care.
+            dropped += 1
+            problems.append(
+                f"Action \"{text[:80]}\" gives {invented}, but no current record says "
+                f"{resident_name or 'the resident'} needs thickened fluids, and was dropped. "
+                "Never thicken drinks unless an assessment answer or SLT advice says so."
             )
             continue
         if thick and _DRINK.search(text) and thick not in text.casefold():

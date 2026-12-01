@@ -67,9 +67,13 @@ and its trigger exactly ("weekly", "every 1-2 hours", "less than half of each \
 meal for 3 days"); add nothing a K item does not say. You may add the \
 resident's own detail the evidence gives (e.g. "in his wheelchair" when a note \
 says he sits in his wheelchair in the afternoons).
-- Where the diet or fluids are at an IDDSI level, every food or drink action \
-names that level (e.g. "Offer Rab Level 2 mildly thick drinks every 1-2 \
-hours"); never write a drinks action without it.
+- Where the diet or fluids are at an IDDSI level, the action that gives food \
+names the diet level and every drinks action names the fluid level (e.g. \
+"Offer Rab Level 2 mildly thick drinks every 1-2 hours"); never write a drinks \
+action without it. Say each level only in those actions - not again in actions \
+about sitting upright, supervision or stopping if they cough. Never write \
+thickened drinks unless an A, N or G item gives them; an answer of No to a \
+thickened fluids question means normal drinks.
 - Every chart linked to this pathway (V or T, not "supporting") with entries \
 needs an action that cites it - e.g. a Food chart showing how much of each \
 meal was eaten needs a food action that cites it.
@@ -109,7 +113,9 @@ score ("in response to a MUST Score 1", "his overall score is 3"), no chart \
 field or line ("record type", "2 entries on 16/11/2026", "24/11/2026 15:33 \
 · Observation: ..."), and never a note copied word for word. Start each \
 action with "Staff should" or a verb. Scores, answers and readings stay in \
-the cited evidence, which staff see under View.
+the cited evidence, which staff see under View. Never copy a form's list of \
+clinical terms or symptoms into an action - say what staff do in everyday \
+words a carer would use.
 - P and H items are evidence of what was planned before, not wording to copy. \
 Where an earlier plan's line gives a reason, is paperwork or breaks any other \
 rule here, write the care it describes by these rules instead. Write a P item \
@@ -260,8 +266,10 @@ coughing, choking or chest infection.
 standing reduced; safe toileting at night.
 - Oral Health: mouth clean and moist; no pain; denture worn and fits; dentist \
 seen.
-- Waterlow: skin intact; Waterlow score the same or lower; no new pressure \
-damage.
+- Waterlow: skin intact; no new pressure damage; Waterlow score the same or \
+lower; changes position at the planned times; pressure-relieving mattress and \
+cushion in use (when the actions give them). A Waterlow plan has at least \
+three outcomes.
 - Skin Integrity: skin intact; redness or dryness resolved; no new skin tears.
 - Wound Care: wound size reducing; no signs of infection; healed by the review \
 date where recorded.
