@@ -183,6 +183,12 @@ class TestNothingHardCoded:
     def test_the_shipped_prompt_uses_only_known_placeholders(self) -> None:
         build_prompt(_request())  # raises on an unknown one
 
+    def test_a_guidance_link_is_never_answered_from_its_title(self) -> None:
+        # Live test 01/12/2026: with no Visiting Policy in Buddy knowledge, only a guidance link titled
+        # "Visiting Policy", the answer described what the policy says.
+        prompt = build_prompt(_request())
+        assert "BEST PRACTICE GUIDANCE gives only titles and links, never their contents" in prompt
+
     def test_history_turns_from_settings(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("CAREPLAN_AI_BUDDY_HISTORY_TURNS", "2")
         turns = [
