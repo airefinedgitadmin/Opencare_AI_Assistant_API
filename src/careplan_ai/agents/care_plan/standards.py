@@ -215,6 +215,68 @@ _THIN = re.compile(
     re.IGNORECASE,
 )
 _FLUID_WORD = re.compile(r"\b(?:thick\w*|fluids?|drinks?)\b", re.IGNORECASE)
+@lru_cache
+def _compiled(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def _answer_pattern(key: str) -> re.Pattern[str] | None:
+    """Retest 28/11 (Nell): how an answer or note says yes or no - the "answers" section of the
+    care standards file, so the words can change without a release. None = not configured (the
+    check is then skipped, as before)."""
+    pattern = (config().get("answers") or {}).get(key)
+    return _compiled(str(pattern)) if pattern else None
+
+
+def _says(key: str, text: str) -> bool:
+    regex = _answer_pattern(key)
+    return bool(regex and regex.search(text))
+
+
+def _negated(text: str, start: int, end: int) -> bool:
+    """Whether the words at text[start:end] are said NOT to apply ("Requires thickened fluids: No",
+    "no longer needs thickened fluids")."""
+    return _says("negation_before", text[:start]) or _says("negation_after", text[end:])
+
+
+def _scanned_text(record: EvidenceItem) -> str | None:
+    """The text of a record to read levels from. An assessment QUESTION names a level or thickened
+    fluids whatever the answer ("Requires thickened fluids?"), so its words count only when the
+    answer is yes; otherwise only the answer itself is read. None = the answer says no."""
+    if record.source_type != SourceType.ASSESSMENT:
+        return f"{record.label}: {record.text}"
+    if _says("negative", record.text or ""):
+        return None
+    if _answer_pattern("negative") is None or _says("affirmative", record.text or ""):
+        # Not configured: read the question with the answer, as before.
+        return f"{record.label}: {record.text}"
+    return record.text
+
+
+def recorded(items: list[EvidenceItem], pattern: str) -> bool:
+    """Whether a current record says `pattern` applies: an assessment question it names answered
+    yes (or an answer naming it), or a note or chart line naming it without saying it doesn't."""
+    regex = _compiled(pattern)
+    for item in items:
+        if item.historical or item.source_type == SourceType.CARE_STANDARD:
+            continue
+        if item.source_type == SourceType.ASSESSMENT:
+            if _says("negative", item.text or ""):
+                continue
+            if regex.search(item.text or "") or (
+                regex.search(item.label or "") and not _negative_or_blank(item.text)
+            ):
+                return True
+            continue
+        text = f"{item.label}: {item.text}"
+        for m in regex.finditer(text):
+            if not _negated(text, m.start(), m.end()):
+                return True
+    return False
+
+
+def _negative_or_blank(answer: str | None) -> bool:
+    return not (answer or "").strip() or _says("negative", answer or "")
 
 
 @dataclass(frozen=True)
@@ -244,12 +306,21 @@ def choking_levels(items: list[EvidenceItem]) -> ChokingLevels:
         if not e.historical and (e.is_note or e.source_type == SourceType.ASSESSMENT)
     ]
     for record in sorted(records, key=lambda e: _sortable(e.date)):
-        text = f"{record.label}: {record.text}"
+        text = _scanned_text(record)
+        if text is None:
+            # Retest 28/11 (Nell): "Requires thickened fluids: No" records normal fluids - the
+            # question's own words are not a level.
+            if _THICK.search(record.label or ""):
+                fluids, fluid_id, thick = "normal fluids", record.id, None
+            continue
         for m in _DIET_LEVEL.finditer(text):
             if _FLUID_WORD.search(m.group(0)) or _THICK.match(text, m.start()):
                 continue
+            if _negated(text, m.start(), m.end()):
+                continue
             diet, diet_level, diet_id = _tidy(m.group(0)), int(m.group(1)), record.id
-        t = _THICK.search(text)
+        t = next((m for m in _THICK.finditer(text) if not _negated(text, m.start(), m.end())),
+                 None)
         if t:
             fluids, fluid_id = _tidy(t.group(0)), record.id
             thick = f"{t.group(2)} thick".casefold() if t.group(2) else "thickened"
@@ -257,6 +328,9 @@ def choking_levels(items: list[EvidenceItem]) -> ChokingLevels:
             m2 = _THIN.search(text)
             assert m2 is not None
             fluids, fluid_id, thick = _tidy(m2.group(0)), record.id, None
+        elif _THICK.search(text):
+            # Only said not to apply ("no longer needs thickened fluids"): normal fluids now.
+            fluids, fluid_id, thick = "normal fluids", record.id, None
     if fluids is not None and not _FLUID_WORD.search(fluids):
         fluids += " fluids"
     ids = tuple(i for i in (diet_id, fluid_id) if i)
@@ -285,6 +359,41 @@ def thickened_level(items: list[EvidenceItem], pathway: str | None) -> str | Non
     if not standard or not _matches(standard.get("pathway"), pathway):
         return None
     return choking_levels(items).thick
+
+
+def unsupported_thickening(
+    text: str, items: list[EvidenceItem], pathway: str | None
+) -> str | None:
+    """Retest 28/11 (Nell): the words of `text` that give thickened drinks ("thickened fluids",
+    "Level 2 mildly thick") the records don't support. In a Choking plan the records it is built
+    from must give them; in another plan (which may not be shown the SLT note) only a record that
+    says otherwise ("Requires thickened fluids: No", "normal fluids") rules them out.
+    None = fine."""
+    m = next((m for m in _THICK.finditer(text) if not _negated(text, m.start(), m.end())), None)
+    if m is None:
+        return None
+    levels = choking_levels(items)
+    if levels.thick is not None:
+        return None
+    standard = config().get("choking")
+    in_choking_plan = bool(standard and _matches(standard.get("pathway"), pathway))
+    if in_choking_plan or levels.fluids is not None:
+        return _tidy(m.group(0))
+    return None
+
+
+def _condition_texts(part: dict[str, Any], items: list[EvidenceItem]) -> dict[str, str]:
+    """Retest 28/11 (Rab, Kate - Waterlow: the ears only when on oxygen): each configured
+    {placeholder} -> its text when a current record names its `when` pattern, else ""."""
+    return {key: str(c.get("text", "")) if recorded(items, str(c["when"])) else ""
+            for key, c in (part.get("conditions") or {}).items()}
+
+
+def _conditional_steps(part: dict[str, Any], items: list[EvidenceItem]) -> list[str]:
+    """Steps that apply only when a current record names something (`when`: a pattern), e.g.
+    Parkinson's medicines or confusion."""
+    return [str(c["step"]) for c in part.get("when_recorded", [])
+            if recorded(items, str(c["when"]))]
 
 
 # --- daily fluid target (OPENCARE-99, OPENCARE-116) ---
@@ -393,7 +502,8 @@ def care_standards(
         if wband is not None:
             band_name, index, evidence_id = wband
             label = str(waterlow["label"]).format(band=band_name)
-            standards += [(label, step.format(name=name), evidence_id)
+            conditions = _condition_texts(waterlow, items)
+            standards += [(label, step.format(name=name, **conditions), evidence_id)
                           for step in _bands("waterlow")[index]["steps"]]
 
     choking = conf.get("choking")
@@ -416,6 +526,10 @@ def care_standards(
             part = choking["low"]
             label = str(choking["label"]).format(band=part["name"])
             standards += [(label, step.format(name=name), ref) for step in part["steps"]]
+        # Retest 28/11: steps only some residents need (Kate's Parkinson's medicines, Nell's
+        # confusion) - added only when a current record names them.
+        standards += [(label, step.format(name=name), ref)
+                      for step in _conditional_steps(part, items)]
 
     # A current primary chart with a daily fluid target: how often to offer a drink - only in the
     # pathways the config names (OPENCARE-116: never in a Choking plan), and only when the latest

@@ -1,5 +1,12 @@
 {
   "_about": "Care standards (OPENCARE-99, OPENCARE-115, OPENCARE-116). Each step becomes a K item the draft must cover. {name} is the resident. Wording and bands from the tickets; awaiting clinical sign-off (Linda, Stobhill). Edit a copy and point CAREPLAN_AI_CARE_STANDARDS_FILE at it to change the wording without a release.",
+  "answers": {
+    "_about": "How an answer or note says yes or no. negative/affirmative: answer patterns (start of the answer). negation_before/after: words in the same sentence that say a level or condition does NOT apply ('no longer needs thickened fluids', 'Thickened fluids: No').",
+    "negative": "^\\s*(?:no|none|not\\s+(?:required|needed|applicable)|n/?a|false|nil)\\b",
+    "affirmative": "^\\s*(?:yes|true|required|needed)\\b",
+    "negation_before": "(?:\\b(?:no|not|never|without|no\\s+longer|stop(?:ped)?|discontinued?|off)\\b|n't\\b)[^.;:]{0,40}$",
+    "negation_after": "^[^.;]{0,20}?(?::\\s*(?:no|none|n/?a)\\b|\\b(?:stopped|discontinued|no\\s+longer|not\\s+(?:required|needed)))"
+  },
   "must": {
     "pathway": "\\b(?:must\\b|malnutrition)",
     "label": "MUST care standard - {band}",
@@ -27,22 +34,26 @@
     "pathway": "\\b(?:waterlow|pressure\\s+(?:ulcer|area|sore|damage|care))",
     "label": "Waterlow care standard - {band}",
     "score_question": "\\b(?:waterlow|total|overall|final)\\b",
+    "_conditions": "A {placeholder} in a step is filled with its text when a current record names 'when', and left empty otherwise.",
+    "conditions": {
+      "oxygen_ears": {"when": "\\b(?:oxygen(?!\\s+sat\\w*)|o2\\s+therapy|nasal\\s+cannula|concentrator)\\b", "text": ", and the ears"}
+    },
     "bands": [
       {"name": "At risk", "from": 10, "steps": [
-        "Check {name}'s skin every day, including the sacrum, heels, hips and elbows, and the ears if {name} is on oxygen.",
+        "Check {name}'s skin every day, including the sacrum, heels, hips and elbows{oxygen_ears}.",
         "Help {name} change position at least every 4 hours, day and night, including when sitting in a chair.",
         "Keep {name}'s skin clean and dry.",
         "Encourage {name} to eat and drink well."
       ]},
       {"name": "High risk", "from": 15, "steps": [
-        "Check {name}'s skin every day, including the sacrum, heels, hips and elbows, and the ears if {name} is on oxygen.",
+        "Check {name}'s skin every day, including the sacrum, heels, hips and elbows{oxygen_ears}.",
         "Help {name} change position every 2 to 3 hours, day and night, including when sitting in a chair, and record each change.",
         "Use a pressure-relieving mattress on {name}'s bed and a pressure-relieving cushion on {name}'s chair.",
         "Keep {name}'s skin clean and dry.",
         "Encourage {name} to eat and drink well."
       ]},
       {"name": "Very high risk", "from": 20, "steps": [
-        "Check {name}'s skin every day, including the sacrum, heels, hips and elbows, and the ears if {name} is on oxygen.",
+        "Check {name}'s skin every day, including the sacrum, heels, hips and elbows{oxygen_ears}.",
         "Help {name} change position every 2 hours, day and night, including when sitting in a chair, and record each change.",
         "Use a specialist pressure-relieving mattress on {name}'s bed and a pressure-relieving cushion on {name}'s chair.",
         "Refer {name} to the tissue viability nurse, or follow up the referral, and follow the advice given.",
@@ -63,13 +74,21 @@
         "Supervise {name} while eating and drinking.",
         "Stop if {name} coughs or {name}'s voice sounds wet while eating or drinking, and tell the nurse.",
         "Do not give {name} food or drink while drowsy."
+      ],
+      "when_recorded": [
+        {"when": "\\bparkinson", "step": "Plan {name}'s meals for when {name}'s Parkinson's medicines are working."}
       ]
     },
     "low": {
       "name": "Low risk",
       "steps": [
         "Remind {name} to eat slowly and take small mouthfuls.",
-        "Sit {name} upright for meals."
+        "Sit {name} upright for meals.",
+        "Stop if {name} coughs while eating or drinking, and tell the nurse."
+      ],
+      "when_recorded": [
+        {"when": "\\b(?:confus\\w*|disorient\\w*)", "step": "Stay with {name} at meals and prompt {name} through each mouthful."},
+        {"when": "\\bparkinson", "step": "Plan {name}'s meals for when {name}'s Parkinson's medicines are working."}
       ]
     },
     "not_recorded": "Diet level not recorded: no IDDSI diet or fluid level was found in {name}'s records, so Open Care Buddy did not add one. Check the latest SLT advice."
