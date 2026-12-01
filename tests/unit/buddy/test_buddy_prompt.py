@@ -184,8 +184,8 @@ class TestNothingHardCoded:
         build_prompt(_request())  # raises on an unknown one
 
     def test_a_guidance_link_is_never_answered_from_its_title(self) -> None:
-        # Live test 01/12/2026: with no Visiting Policy in Buddy knowledge, only a guidance link titled
-        # "Visiting Policy", the answer described what the policy says.
+        # Live test 01/12/2026: with no Visiting Policy in Buddy knowledge, only a guidance
+        # link titled "Visiting Policy", the answer described what the policy says.
         prompt = build_prompt(_request())
         assert "BEST PRACTICE GUIDANCE gives only titles and links, never their contents" in prompt
 
