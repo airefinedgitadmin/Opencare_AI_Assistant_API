@@ -3,7 +3,7 @@
 Internal only: called by the Java backend with the shared X-Api-Key, never by the browser.
 """
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -12,7 +12,7 @@ from careplan_ai.api.dependencies import require_api_key
 from careplan_ai.buddy import agent, kb, streaming
 from careplan_ai.buddy.agent_schemas import AgentStepRequest, AgentStepResponse
 from careplan_ai.buddy.kb import KbIndexResult
-from careplan_ai.buddy.orchestrator import run
+from careplan_ai.buddy.orchestrator import memory, run
 from careplan_ai.buddy.orchestrator.schemas import OrchestrateRequest
 from careplan_ai.buddy.schemas import BuddyChatRequest, BuddyChatResponse
 from careplan_ai.buddy.service import BuddyAiUnavailable, answer
@@ -69,6 +69,21 @@ async def buddy_orchestrate_stream(
     return StreamingResponse(
         run.orchestrate(payload, runner), media_type="text/event-stream", headers=STREAM_HEADERS
     )
+
+
+@router.post("/memory/extract")
+@limiter.limit(generation_limit_value)
+async def buddy_memory_extract(
+    request: Request,
+    payload: memory.MemoryRequest,
+    _: None = Depends(require_api_key),
+) -> dict[str, Any]:
+    """Buddy's memory agent, after an answer: the chat's new session memory and what to remember
+    or forget about the user - checked here (kinds, length, no identifiers) and again by Java."""
+    try:
+        return await memory.extract(payload)
+    except Exception:  # noqa: BLE001 - memory is never worth an error to the user
+        return {}
 
 
 @router.post(
