@@ -1,0 +1,269 @@
+"""The agentic Buddy: POST /buddy/agent/step, with the planner, reader and answer models faked.
+
+Java runs the loop and the tools; these tests check what this service owns: the tool calls it
+asks for (Java's names and arguments), the evidence it keeps between steps, reading large
+results down to labelled facts, the answer prompt, and errors.
+"""
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage, BaseMessage
+
+from careplan_ai.api.app import create_app
+from careplan_ai.buddy import agent, service
+from careplan_ai.buddy.agent_schemas import Relevant
+
+pytestmark = pytest.mark.integration
+
+HEADERS = {"X-Api-Key": "test-api-key"}
+
+
+class FakeAnswerModel:
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+        self.sent: list[BaseMessage] = []
+
+    async def ainvoke(self, messages: list[BaseMessage]) -> AIMessage:
+        self.sent = messages
+        return AIMessage(
+            content=self.reply,
+            usage_metadata={"input_tokens": 2100, "output_tokens": 90, "total_tokens": 2190},
+        )
+
+
+class FakePlanner:
+    """Answers each planning turn with the tool calls it was given, in order."""
+
+    def __init__(self, *turns: list[dict[str, Any]], error: Exception | None = None) -> None:
+        self.turns = list(turns)
+        self.error = error
+        self.prompts: list[str] = []
+        self.tools: list[str] = []
+
+    async def __call__(
+        self, role: str, messages: list[BaseMessage], tools: list[Any], *, force: str | None = None
+    ) -> AIMessage:
+        self.prompts.append(str(messages[0].content))
+        self.tools = [t.__name__ for t in tools]
+        if self.error:
+            raise self.error
+        calls = self.turns.pop(0)
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {"name": c["name"], "args": c["args"], "id": f"t{i}"} for i, c in enumerate(calls)
+            ],
+        )
+
+
+def _request(**overrides: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "request_id": "8b6f4c1e-0000-4000-8000-000000000002",
+        "user": {"first_name": "Laura", "role": "Nurse", "home": "Stobhill", "shift": ""},
+        "now": "02/12/2026 10:15",
+        "screen": "Residents list",
+        "question": "What did the nursing note on 18/11 say about Agnes McPhail?",
+        "tools": ["notes", "resident_profile", "chart_entries"],
+    }
+    data.update(overrides)
+    return data
+
+
+NOTE = {
+    "ref": "S1",
+    "resident": "Agnes McPhail",
+    "when": "18/11/2026 10:15",
+    "type": "Nursing Notes",
+    "text": "GP told about Agnes's poor appetite. Fortified diet started.",
+    "by": "Bea",
+}
+
+
+def test_step_one_asks_for_the_tools_with_javas_argument_names(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planner = FakePlanner(
+        [
+            {
+                "name": "Notes",
+                "args": {
+                    "resident": "Agnes McPhail",
+                    "from_date": "18/11/2026",
+                    "to_date": "18/11/2026",
+                    "note_type": "Nursing",
+                    "contains": None,
+                },
+            },
+            {"name": "ResidentProfile", "args": {"resident": "Agnes McPhail"}},
+        ]
+    )
+    monkeypatch.setattr(agent, "invoke_with_tools", planner)
+    with TestClient(create_app()) as client:
+        response = client.post("/buddy/agent/step", headers=HEADERS, json=_request())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "tools"
+    assert body["calls"][0]["name"] == "notes"
+    # from_date / to_date are Java's from / to; empty arguments are left out.
+    assert body["calls"][0]["args"] == {
+        "resident": "Agnes McPhail",
+        "from": "18/11/2026",
+        "to": "18/11/2026",
+        "note_type": "Nursing",
+    }
+    assert body["calls"][1]["name"] == "resident_profile"
+    assert body["progress"] == "Reading Agnes McPhail's notes and profile"
+    # Only the tools Java offered, plus ReadyToAnswer.
+    assert planner.tools == ["Notes", "ResidentProfile", "ChartEntries", "ReadyToAnswer"]
+    assert "Today is 02/12/2026" in planner.prompts[0]
+    assert 'on 18/11" = from_date and to_date 18/11/2026' in planner.prompts[0]
+
+
+def test_with_the_results_in_it_answers_citing_the_labels(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        agent,
+        "invoke_with_tools",
+        FakePlanner([{"name": "ReadyToAnswer", "args": {"reason": "found"}}]),
+    )
+    model = FakeAnswerModel("The nursing note says the GP was told about her poor appetite [S1].")
+    monkeypatch.setattr(service, "get_buddy_model", lambda: model)
+    results = [
+        {
+            "id": "t0",
+            "name": "notes",
+            "args": {"resident": "Agnes McPhail"},
+            "result": {"ok": True, "items": [NOTE]},
+        }
+    ]
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/buddy/agent/step", headers=HEADERS, json=_request(step=2, new_results=results)
+        )
+
+    body = response.json()
+    assert body["action"] == "answer"
+    assert (
+        body["answer_markdown"]
+        == "The nursing note says the GP was told about her poor appetite [S1]."
+    )
+    assert body["evidence"][0]["ref"] == "S1"
+    assert body["input_tokens"] == 2100
+    prompt = str(model.sent[0].content)
+    assert '"ref": "S1"' in prompt
+    assert "Cite every fact from a record with its label" in prompt
+    assert "The nurse in charge and Stobhill's procedures decide what happens next." in prompt
+
+
+def test_the_last_step_answers_without_planning(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planner = FakePlanner()
+    monkeypatch.setattr(agent, "invoke_with_tools", planner)
+    monkeypatch.setattr(
+        service,
+        "get_buddy_model",
+        lambda: FakeAnswerModel("I can't find a nursing note on 18/11/2026."),
+    )
+    with TestClient(create_app()) as client:
+        body = client.post(
+            "/buddy/agent/step", headers=HEADERS, json=_request(step=5, must_answer=True)
+        ).json()
+    assert body["action"] == "answer"
+    assert planner.prompts == []
+
+
+def test_errors_and_nothing_found_are_kept_for_the_planner(base_env: None) -> None:
+    results = [
+        {
+            "id": "a",
+            "name": "resident_profile",
+            "args": {"resident": "John Smith"},
+            "result": {"ok": False, "error": "No resident called 'John Smith' at Stobhill."},
+        },
+        {
+            "id": "b",
+            "name": "notes",
+            "args": {"resident": "David"},
+            "result": {
+                "ok": True,
+                "items": [],
+                "note": "No notes found from 26/11/2026 to 02/12/2026.",
+            },
+        },
+    ]
+    evidence = agent.flatten(results, 800)
+    assert evidence[0]["error"] == "No resident called 'John Smith' at Stobhill."
+    assert evidence[1] == {
+        "tool": "notes",
+        "args": {"resident": "David"},
+        "found": 0,
+        "note": "No notes found from 26/11/2026 to 02/12/2026.",
+    }
+
+
+async def test_large_results_are_read_down_to_the_records_that_help(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CAREPLAN_AI_BUDDY_AGENT_CHUNK_TOKENS", "500")
+    from careplan_ai.core.config import get_settings
+
+    get_settings.cache_clear()
+    entries = [
+        {
+            "ref": f"S{i}",
+            "resident": "David Stirling",
+            "when": f"{i:02d}/11/2026 08:00",
+            "chart": "TPR",
+            "entry": "Temperature: 36.8; Pulse: 72; " + "x" * 300,
+        }
+        for i in range(1, 13)
+    ]
+    entries.append({"tool": "chart_entries", "args": {}, "more_not_returned": 40})
+    chunks_read: list[int] = []
+
+    async def reader(role: str, schema: type, messages: list[BaseMessage]) -> Relevant:
+        records = str(messages[0].content)
+        chunks_read.append(records.count('"ref"'))
+        keep = (
+            [Relevant.Fact(ref="S3", fact="Temperature 38.4 on 03/11")] if '"S3"' in records else []
+        )
+        return Relevant(facts=keep)
+
+    monkeypatch.setattr(agent, "invoke_structured", reader)
+    kept = await agent.read_down("Has David had a temperature?", entries)
+
+    assert len(chunks_read) > 1  # read in several chunks
+    assert sum(chunks_read) == 12
+    assert {"tool": "chart_entries", "args": {}, "more_not_returned": 40} in kept
+    facts = [e for e in kept if e.get("ref")]
+    assert facts == [
+        {
+            "ref": "S3",
+            "resident": "David Stirling",
+            "when": "03/11/2026 08:00",
+            "chart": "TPR",
+            "fact": "Temperature 38.4 on 03/11",
+        }
+    ]
+    get_settings.cache_clear()
+
+
+def test_a_failed_model_call_is_ai_unavailable(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent, "invoke_with_tools", FakePlanner(error=RuntimeError("model down")))
+    with TestClient(create_app()) as client:
+        response = client.post("/buddy/agent/step", headers=HEADERS, json=_request())
+    assert response.status_code == 502
+    assert response.json() == {"error": "ai_unavailable"}
+
+
+def test_without_the_api_key_it_is_refused(base_env: None) -> None:
+    with TestClient(create_app()) as client:
+        response = client.post("/buddy/agent/step", json=_request())
+    assert response.status_code == 401
