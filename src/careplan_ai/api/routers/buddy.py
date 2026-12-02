@@ -6,10 +6,10 @@ Internal only: called by the Java backend with the shared X-Api-Key, never by th
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from careplan_ai.api.dependencies import require_api_key
-from careplan_ai.buddy import agent, kb
+from careplan_ai.buddy import agent, kb, streaming
 from careplan_ai.buddy.agent_schemas import AgentStepRequest, AgentStepResponse
 from careplan_ai.buddy.kb import KbIndexResult
 from careplan_ai.buddy.schemas import BuddyChatRequest, BuddyChatResponse
@@ -20,6 +20,37 @@ from careplan_ai.core.rate_limit import generation_limit_value, limiter
 router = APIRouter(prefix="/buddy", tags=["buddy"])
 
 AI_UNAVAILABLE = {"error": "ai_unavailable"}
+
+# Streamed answers: no caching, and no buffering in a proxy on the way, so each token goes on.
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+@router.post("/chat/stream", responses={200: {"content": {"text/event-stream": {}}}})
+@limiter.limit(generation_limit_value)
+async def buddy_chat_stream(
+    request: Request,
+    payload: BuddyChatRequest,
+    _: None = Depends(require_api_key),
+) -> StreamingResponse:
+    """/buddy/chat, streamed: `token` events as the model writes, then `done` (as /buddy/chat's
+    reply) or `error` {"error": "ai_unavailable"}."""
+    return StreamingResponse(
+        streaming.chat_events(payload), media_type="text/event-stream", headers=STREAM_HEADERS
+    )
+
+
+@router.post("/agent/step/stream", responses={200: {"content": {"text/event-stream": {}}}})
+@limiter.limit(generation_limit_value)
+async def buddy_agent_step_stream(
+    request: Request,
+    payload: AgentStepRequest,
+    _: None = Depends(require_api_key),
+) -> StreamingResponse:
+    """/buddy/agent/step, streamed: `tools` for a planning step; for the answer `progress`, the
+    answer token by token, then `done`; or `error`."""
+    return StreamingResponse(
+        agent.step_events(payload), media_type="text/event-stream", headers=STREAM_HEADERS
+    )
 
 
 @router.post(

@@ -16,6 +16,7 @@ Nothing from the records is logged: only the request id, step, tool names, count
 import asyncio
 import json
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -35,6 +36,7 @@ from careplan_ai.buddy.agent_schemas import (
 )
 from careplan_ai.buddy.prompt import recent_history, split_answer
 from careplan_ai.buddy.service import BuddyAiUnavailable, _invoke, _text
+from careplan_ai.buddy.streaming import AI_UNAVAILABLE, gated_tokens, sse
 from careplan_ai.core.config import get_settings
 from careplan_ai.core.logging import get_logger
 
@@ -239,22 +241,25 @@ async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> lis
 # --- 3. answer -----------------------------------------------------------------------------------
 
 
-async def write_answer(
-    request: AgentStepRequest, evidence: list[dict[str, Any]], started: float
-) -> AIMessage:
-    """The answer, within what is left of the step's time (CAREPLAN_AI_BUDDY_TIMEOUT_SECONDS from
-    the step's start), so a step that read records first still ends before Java stops waiting."""
+def answer_messages(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> list[BaseMessage]:
     values = {
         **_base_values(request),
         "evidence": _json(evidence),
         "open_care_guide": prompt_files.load(prompt_files.OPEN_CARE_GUIDE),
     }
-    messages: list[BaseMessage] = [
+    return [
         SystemMessage(content=_fill(ANSWER_PROMPT, values)),
         *_history(request),
         HumanMessage(content=request.question),
     ]
-    result = await _invoke(messages, request.request_id, started)
+
+
+async def write_answer(
+    request: AgentStepRequest, evidence: list[dict[str, Any]], started: float
+) -> AIMessage:
+    """The answer, within what is left of the step's time (CAREPLAN_AI_BUDDY_TIMEOUT_SECONDS from
+    the step's start), so a step that read records first still ends before Java stops waiting."""
+    result = await _invoke(answer_messages(request, evidence), request.request_id, started)
     return result if isinstance(result, AIMessage) else AIMessage(content=_text(result))
 
 
@@ -316,3 +321,83 @@ async def step(request: AgentStepRequest) -> AgentStepResponse:
         output_tokens=tokens_out,
         latency_ms=int((time.monotonic() - started) * 1000),
     )
+
+
+# The line shown while the answer is being written, before its first words arrive.
+WRITING = "Writing the answer"
+
+
+async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
+    """/buddy/agent/step/stream: a planning step sends one `tools` event (as /buddy/agent/step);
+    an answer step sends `progress`, then the answer token by token as it is written (labels
+    such as [S3] included - Java numbers them), then `done` with the evidence and token counts."""
+    settings = get_settings()
+    started = time.monotonic()
+    try:
+        evidence = await asyncio.wait_for(fold(request), timeout=settings.buddy_agent_step_seconds)
+        calls: list[AgentCall] = []
+        if not request.must_answer:
+            left = settings.buddy_agent_step_seconds - (time.monotonic() - started)
+            calls = await asyncio.wait_for(plan(request, evidence), timeout=max(left, 1.0))
+    except Exception as exc:  # noqa: BLE001 - the step fails as ai_unavailable
+        logger.error(
+            "buddy_agent_step_failed",
+            request_id=request.request_id,
+            step=request.step,
+            error_type=type(exc).__name__,
+        )
+        yield sse("error", AI_UNAVAILABLE)
+        return
+    if calls:
+        logger.info(
+            "buddy_agent_tools",
+            request_id=request.request_id,
+            step=request.step,
+            tools=[c.name for c in calls],
+            evidence=len(evidence),
+        )
+        response = AgentStepResponse(
+            action="tools",
+            calls=calls,
+            progress=progress_line(calls),
+            evidence=evidence,
+            model=model_for_role("reader")[1],
+            latency_ms=int((time.monotonic() - started) * 1000),
+        )
+        yield sse("tools", response.model_dump())
+        return
+    yield sse("progress", {"text": WRITING})
+    usage: dict[str, int] = {}
+    full: list[str] = []
+    try:
+        async for text in gated_tokens(
+            answer_messages(request, evidence), request.request_id, started, usage, full
+        ):
+            yield sse("token", {"t": text})
+    except Exception as exc:  # noqa: BLE001 - part way: the answer so far is not used
+        logger.error(
+            "buddy_agent_stream_failed",
+            request_id=request.request_id,
+            step=request.step,
+            error_type=type(exc).__name__,
+        )
+        yield sse("error", AI_UNAVAILABLE)
+        return
+    text, _ = split_answer("".join(full))
+    done = AgentStepResponse(
+        action="answer",
+        evidence=evidence,
+        answer_markdown=text,
+        model=settings.buddy_model_id or "",
+        input_tokens=usage.get("input_tokens", 0),
+        output_tokens=usage.get("output_tokens", 0),
+        latency_ms=int((time.monotonic() - started) * 1000),
+    )
+    logger.info(
+        "buddy_agent_answer_streamed",
+        request_id=request.request_id,
+        step=request.step,
+        evidence=len(evidence),
+        output_tokens=done.output_tokens,
+    )
+    yield sse("done", done.model_dump())
