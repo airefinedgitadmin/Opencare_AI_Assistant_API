@@ -1,0 +1,314 @@
+"""The agentic Open Care Buddy: one step of the loop Java runs (/buddy/agent/step).
+
+Each step:
+1. Fold the previous step's tool results into the evidence. Records keep their labels (S1 ...).
+   Context engineering, not prompt stuffing: when the new records are large they are read in
+   parallel chunks by a fast reader model that keeps only the records that help, each as one
+   fact with its label; when all the evidence grows past its budget it is read down the same way.
+2. Plan (fast model, tool calling): break the question into parts and ask for the tools that
+   answer them, several at once - or say the evidence is enough.
+3. Answer (Buddy's model) from the evidence only, citing every fact with its label. Java turns
+   the labels into the answer's sources and drops any label no tool returned.
+
+Nothing from the records is logged: only the request id, step, tool names, counts and timings.
+"""
+
+import asyncio
+import json
+import time
+from typing import Any
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+
+from careplan_ai.agents.base.llm import invoke_structured, invoke_with_tools, model_for_role
+from careplan_ai.buddy import prompt_files
+from careplan_ai.buddy.agent_schemas import (
+    ARG_NAMES,
+    READY,
+    TOOL_BY_CLASS,
+    TOOLS,
+    AgentCall,
+    AgentStepRequest,
+    AgentStepResponse,
+    ReadyToAnswer,
+    Relevant,
+)
+from careplan_ai.buddy.prompt import recent_history, split_answer
+from careplan_ai.buddy.service import BuddyAiUnavailable, _invoke, _text
+from careplan_ai.core.config import get_settings
+from careplan_ai.core.logging import get_logger
+
+logger = get_logger(__name__)
+
+PLAN_PROMPT = "agent_plan_prompt.md"
+ANSWER_PROMPT = "agent_answer_prompt.md"
+READER_PROMPT = "agent_reader_prompt.md"
+
+# The fields that say which record a fact comes from, kept when a record is read down to a fact.
+_IDENTIFYING = ("ref", "resident", "when", "date", "type", "chart", "name", "pathway", "title")
+# Progress words per tool, for the line the chat shows while Buddy works.
+_PROGRESS = {
+    "find_residents": "residents",
+    "resident_profile": "profile",
+    "notes": "notes",
+    "chart_entries": "charts",
+    "assessments": "assessments",
+    "care_plans": "care plans",
+    "tasks_and_traffic_lights": "tasks",
+    "home_documents": "home documents",
+    "my_development": "your records",
+}
+
+
+def estimate_tokens(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, default=str)) // 4
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=1, default=str) if value else "(none)"
+
+
+def _fill(name: str, values: dict[str, str]) -> str:
+    """A prompt file with ${...} filled in one pass (record text is never a placeholder)."""
+    template = prompt_files.load(name)
+    return prompt_files.PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+
+
+def _base_values(request: AgentStepRequest) -> dict[str, str]:
+    day, _, clock = request.now.partition(" ")
+    return {
+        "user_name": request.user.first_name,
+        "role": request.user.role,
+        "home": request.user.home,
+        "today": day,
+        "now": clock,
+        "year": day[-4:],
+        "screen": request.screen or "Open Care",
+        "question": request.question,
+    }
+
+
+def _history(request: AgentStepRequest) -> list[BaseMessage]:
+    return [
+        HumanMessage(content=t.text) if t.role == "user" else AIMessage(content=t.text)
+        for t in recent_history(request.history)
+    ]
+
+
+# --- 1. evidence ---------------------------------------------------------------------------------
+
+
+def _trim(item: dict[str, Any], chars: int) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in item.items():
+        if isinstance(value, str) and len(value) > chars:
+            out[key] = value[:chars].rstrip() + " …"
+        else:
+            out[key] = value
+    return out
+
+
+def flatten(new_results: list[dict[str, Any]], item_chars: int) -> list[dict[str, Any]]:
+    """Tool results -> evidence entries: each record as it came (long text cut), and a line for
+    an error, nothing found or records not returned - so the planner knows what was tried."""
+    out: list[dict[str, Any]] = []
+    for r in new_results:
+        name, args = r.get("name"), r.get("args") or {}
+        result = r.get("result") or {}
+        if not result.get("ok", False):
+            out.append({"tool": name, "args": args, "error": result.get("error", "failed")})
+            continue
+        items = result.get("items") or []
+        if not items:
+            out.append({"tool": name, "args": args, "found": 0, "note": result.get("note")})
+            continue
+        out.extend(_trim(dict(item), item_chars) for item in items if isinstance(item, dict))
+        if result.get("more_not_returned"):
+            more = result["more_not_returned"]
+            out.append({"tool": name, "args": args, "more_not_returned": more})
+    return out
+
+
+def _chunks(entries: list[dict[str, Any]], tokens: int) -> list[list[dict[str, Any]]]:
+    chunks: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    size = 0
+    for entry in entries:
+        n = estimate_tokens(entry)
+        if current and size + n > tokens:
+            chunks.append(current)
+            current, size = [], 0
+        current.append(entry)
+        size += n
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+async def read_down(question: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the records that help answer, each read down to one fact with its label. Read in
+    parallel chunks by the fast reader model. Lines without a label (errors, nothing found) are
+    kept as they are; a chunk whose read fails is kept whole rather than lost."""
+    settings = get_settings()
+    labelled = [e for e in entries if e.get("ref")]
+    others = [e for e in entries if not e.get("ref")]
+    gate = asyncio.Semaphore(settings.buddy_agent_reader_concurrency)
+
+    async def read(chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        messages: list[BaseMessage] = [
+            SystemMessage(
+                content=_fill(READER_PROMPT, {"question": question, "records": _json(chunk)})
+            ),
+            HumanMessage(content="Pick the records that help answer the question."),
+        ]
+        async with gate:
+            try:
+                picked = await invoke_structured("reader", Relevant, messages)
+            except Exception:  # noqa: BLE001 - a failed read keeps its records
+                logger.warning("buddy_agent_read_failed", records=len(chunk))
+                return chunk
+        facts = {f.ref: f.fact for f in picked.facts}
+        return [
+            {**{k: e[k] for k in _IDENTIFYING if k in e}, "fact": facts[e["ref"]]}
+            for e in chunk
+            if e["ref"] in facts
+        ]
+
+    read_chunks = await asyncio.gather(
+        *(read(c) for c in _chunks(labelled, settings.buddy_agent_chunk_tokens))
+    )
+    return others + [e for chunk in read_chunks for e in chunk]
+
+
+async def fold(request: AgentStepRequest) -> list[dict[str, Any]]:
+    settings = get_settings()
+    new = flatten(request.new_results, settings.buddy_agent_item_chars)
+    if estimate_tokens(new) > settings.buddy_agent_chunk_tokens:
+        new = await read_down(request.question, new)
+    evidence = list(request.evidence) + new
+    if estimate_tokens(evidence) > settings.buddy_agent_evidence_tokens:
+        evidence = await read_down(request.question, evidence)
+    return evidence
+
+
+# --- 2. plan -------------------------------------------------------------------------------------
+
+
+def progress_line(calls: list[AgentCall]) -> str:
+    """ "Reading Agnes McPhail's notes and charts" - for the chat while Buddy works."""
+    words: list[str] = []
+    for call in calls:
+        word = _PROGRESS.get(call.name, call.name)
+        if word not in words:
+            words.append(word)
+    whose = {str(c.args.get("resident")) for c in calls if c.args.get("resident")}
+    owner = f"{next(iter(whose))}'s " if len(whose) == 1 else ""
+    listed = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+    return f"Reading {owner}{listed}" if words else ""
+
+
+async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> list[AgentCall]:
+    """The tool calls for this step; none when the evidence is enough."""
+    settings = get_settings()
+    offered = [TOOLS[name] for name in request.tools if name in TOOLS] or list(TOOLS.values())
+    values = {
+        **_base_values(request),
+        "calls_made": _json(request.calls_made),
+        "evidence": _json(evidence),
+    }
+    messages: list[BaseMessage] = [
+        SystemMessage(content=_fill(PLAN_PROMPT, values)),
+        *_history(request),
+        HumanMessage(content=request.question),
+    ]
+    ai = await invoke_with_tools("reader", messages, [*offered, ReadyToAnswer])
+    calls: list[AgentCall] = []
+    for i, tool_call in enumerate(ai.tool_calls):
+        if tool_call["name"] == READY:
+            continue
+        name = TOOL_BY_CLASS.get(tool_call["name"])
+        if name is None:
+            continue
+        raw = tool_call.get("args") or {}
+        args = {ARG_NAMES.get(k, k): v for k, v in raw.items() if v is not None}
+        call_id = tool_call.get("id") or f"c{request.step}-{i}"
+        calls.append(AgentCall(id=call_id, name=name, args=args))
+    return calls[: settings.buddy_agent_max_calls]
+
+
+# --- 3. answer -----------------------------------------------------------------------------------
+
+
+async def write_answer(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> AIMessage:
+    values = {
+        **_base_values(request),
+        "evidence": _json(evidence),
+        "open_care_guide": prompt_files.load(prompt_files.OPEN_CARE_GUIDE),
+    }
+    messages: list[BaseMessage] = [
+        SystemMessage(content=_fill(ANSWER_PROMPT, values)),
+        *_history(request),
+        HumanMessage(content=request.question),
+    ]
+    result = await _invoke(messages, request.request_id, time.monotonic())
+    return result if isinstance(result, AIMessage) else AIMessage(content=_text(result))
+
+
+def _usage(message: AIMessage) -> tuple[int, int]:
+    usage = getattr(message, "usage_metadata", None) or {}
+    return int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
+
+
+async def step(request: AgentStepRequest) -> AgentStepResponse:
+    settings = get_settings()
+    started = time.monotonic()
+    try:
+        evidence = await asyncio.wait_for(fold(request), timeout=settings.buddy_agent_step_seconds)
+        calls: list[AgentCall] = []
+        if not request.must_answer:
+            left = settings.buddy_agent_step_seconds - (time.monotonic() - started)
+            calls = await asyncio.wait_for(plan(request, evidence), timeout=max(left, 1.0))
+        if calls:
+            logger.info(
+                "buddy_agent_tools",
+                request_id=request.request_id,
+                step=request.step,
+                tools=[c.name for c in calls],
+                evidence=len(evidence),
+            )
+            return AgentStepResponse(
+                action="tools",
+                calls=calls,
+                progress=progress_line(calls),
+                evidence=evidence,
+                model=model_for_role("reader")[1],
+                latency_ms=int((time.monotonic() - started) * 1000),
+            )
+        message = await write_answer(request, evidence)
+    except Exception as exc:
+        logger.error(
+            "buddy_agent_step_failed",
+            request_id=request.request_id,
+            step=request.step,
+            error_type=type(exc).__name__,
+        )
+        raise BuddyAiUnavailable(str(exc)) from exc
+    text, _ = split_answer(_text(message))
+    tokens_in, tokens_out = _usage(message)
+    logger.info(
+        "buddy_agent_answer",
+        request_id=request.request_id,
+        step=request.step,
+        evidence=len(evidence),
+        input_tokens=tokens_in,
+        output_tokens=tokens_out,
+    )
+    return AgentStepResponse(
+        action="answer",
+        evidence=evidence,
+        answer_markdown=text,
+        model=settings.buddy_model_id or "",
+        input_tokens=tokens_in,
+        output_tokens=tokens_out,
+        latency_ms=int((time.monotonic() - started) * 1000),
+    )

@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 
 from careplan_ai.api.dependencies import require_api_key
-from careplan_ai.buddy import kb
+from careplan_ai.buddy import agent, kb
+from careplan_ai.buddy.agent_schemas import AgentStepRequest, AgentStepResponse
 from careplan_ai.buddy.kb import KbIndexResult
 from careplan_ai.buddy.schemas import BuddyChatRequest, BuddyChatResponse
 from careplan_ai.buddy.service import BuddyAiUnavailable, answer
@@ -19,6 +20,26 @@ from careplan_ai.core.rate_limit import generation_limit_value, limiter
 router = APIRouter(prefix="/buddy", tags=["buddy"])
 
 AI_UNAVAILABLE = {"error": "ai_unavailable"}
+
+
+@router.post(
+    "/agent/step",
+    response_model=AgentStepResponse,
+    status_code=status.HTTP_200_OK,
+    responses={502: {"description": "A model call failed or the step ran out of time"}},
+)
+@limiter.limit(generation_limit_value)
+async def buddy_agent_step(
+    request: Request,
+    payload: AgentStepRequest,
+    _: None = Depends(require_api_key),
+) -> AgentStepResponse | JSONResponse:
+    """The agentic Buddy: one step of the loop Java runs - ask for tool calls, or answer from
+    the evidence. Java runs the tools as the signed-in user; this service never reads Open Care."""
+    try:
+        return await agent.step(payload)
+    except BuddyAiUnavailable:
+        return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content=AI_UNAVAILABLE)
 
 
 @router.post(

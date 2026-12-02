@@ -198,6 +198,18 @@ class Settings(BaseSettings):
     # Turns of the current chat sent with each question, and sources kept from an answer.
     buddy_history_turns: int = Field(default=6, ge=0)
     buddy_max_sources: int = Field(default=5, ge=1)
+    # --- agentic Buddy (/buddy/agent/step; Java runs the loop and the tools) ---
+    # Time for one step's model calls (planning, reading chunks); over it the step fails (502).
+    buddy_agent_step_seconds: float = 40.0
+    # Evidence kept across steps (estimated tokens); above it, it is read down to what matters.
+    buddy_agent_evidence_tokens: int = Field(default=12_000, ge=1_000)
+    # New records above this (estimated tokens) are read in parallel chunks of this size.
+    buddy_agent_chunk_tokens: int = Field(default=4_000, ge=500)
+    buddy_agent_reader_concurrency: int = Field(default=6, ge=1)
+    # Longest text kept from one record (characters) before it is read down.
+    buddy_agent_item_chars: int = Field(default=800, ge=100)
+    # Tool calls the planner may ask for in one step (Java caps it too).
+    buddy_agent_max_calls: int = Field(default=6, ge=1)
     # Folder holding chat_prompt.md and open_care_guide.md; unset = the files shipped in
     # careplan_ai/buddy/prompts. Lets the wording change without a release.
     buddy_prompt_dir: str | None = None
