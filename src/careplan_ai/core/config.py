@@ -213,6 +213,18 @@ class Settings(BaseSettings):
     buddy_agent_item_chars: int = Field(default=800, ge=100)
     # Tool calls the planner may ask for in one step (Java caps it too).
     buddy_agent_max_calls: int = Field(default=6, ge=1)
+    # --- orchestrated Buddy (/buddy/orchestrate/stream): this service plans, runs the agents
+    # and calls Open Care's tools with the user's own token, so Open Care checks every permission.
+    # Sub-tasks the planner may make for one question, and how many run at once.
+    buddy_orch_max_tasks: int = Field(default=6, ge=1, le=12)
+    buddy_orch_parallel: int = Field(default=4, ge=1)
+    # Tool-calling turns one worker agent may take, and tool calls per turn.
+    buddy_orch_worker_steps: int = Field(default=4, ge=1, le=10)
+    buddy_orch_calls_per_step: int = Field(default=5, ge=1)
+    # One Open Care tool call (seconds); everything before writing; the written answer.
+    buddy_orch_tool_seconds: float = 45.0
+    buddy_orch_gather_seconds: float = 150.0
+    buddy_orch_write_seconds: float = 90.0
     # Folder holding chat_prompt.md and open_care_guide.md; unset = the files shipped in
     # careplan_ai/buddy/prompts. Lets the wording change without a release.
     buddy_prompt_dir: str | None = None
