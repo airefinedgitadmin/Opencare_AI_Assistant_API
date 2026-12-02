@@ -39,6 +39,8 @@ class FakeStreamModel:
 def events(body: str) -> list[tuple[str, dict[str, Any]]]:
     out = []
     for block in body.strip().split("\n\n"):
+        if block.startswith(":"):
+            continue  # a comment (keep-alive), as an SSE client skips it
         lines = dict(line.split(": ", 1) for line in block.split("\n"))
         out.append((lines["event"], json.loads(lines["data"])))
     return out

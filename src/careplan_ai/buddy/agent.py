@@ -16,7 +16,7 @@ Nothing from the records is logged: only the request id, step, tool names, count
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -147,21 +147,40 @@ def _chunks(entries: list[dict[str, Any]], tokens: int) -> list[list[dict[str, A
     return chunks
 
 
-async def read_down(question: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep the records that help answer, each read down to one fact with its label. Read in
-    parallel chunks by the fast reader model. Lines without a label (errors, nothing found) are
-    kept as they are; a chunk whose read fails is kept whole rather than lost."""
+Progress = Callable[[str], None] | None
+
+# Levels of combining at most, after the first read (each about halves what is kept).
+_MAX_COMBINE_LEVELS = 4
+
+
+def labels(entry: dict[str, Any]) -> list[str]:
+    """A record's label, or the labels of a fact read from several records."""
+    refs = entry.get("refs")
+    if isinstance(refs, list):
+        return [str(r) for r in refs]
+    return [str(entry["ref"])] if entry.get("ref") else []
+
+
+async def _read_chunks(
+    question: str,
+    chunks: list[list[dict[str, Any]]],
+    instruction: str,
+    on_progress: Progress,
+    doing: str,
+) -> list[dict[str, Any]]:
+    """Each chunk read in parallel by the fast reader model into facts with the labels they come
+    from. A label the reader didn't get is dropped; a chunk whose read fails is kept whole."""
     settings = get_settings()
-    labelled = [e for e in entries if e.get("ref")]
-    others = [e for e in entries if not e.get("ref")]
     gate = asyncio.Semaphore(settings.buddy_agent_reader_concurrency)
+    done = 0
 
     async def read(chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        nonlocal done
         messages: list[BaseMessage] = [
             SystemMessage(
                 content=_fill(READER_PROMPT, {"question": question, "records": _json(chunk)})
             ),
-            HumanMessage(content="Pick the records that help answer the question."),
+            HumanMessage(content=instruction),
         ]
         async with gate:
             try:
@@ -169,27 +188,73 @@ async def read_down(question: str, entries: list[dict[str, Any]]) -> list[dict[s
             except Exception:  # noqa: BLE001 - a failed read keeps its records
                 logger.warning("buddy_agent_read_failed", records=len(chunk))
                 return chunk
-        facts = {f.ref: f.fact for f in picked.facts}
-        return [
-            {**{k: e[k] for k in _IDENTIFYING if k in e}, "fact": facts[e["ref"]]}
-            for e in chunk
-            if e["ref"] in facts
-        ]
+            finally:
+                done += 1
+                if on_progress and len(chunks) > 1:
+                    on_progress(f"{doing}, part {done} of {len(chunks)}")
+        by_label = {r: e for e in chunk for r in labels(e)}
+        out: list[dict[str, Any]] = []
+        for fact in picked.facts:
+            refs = [r for r in fact.refs if r in by_label]
+            if not refs:
+                continue
+            entry: dict[str, Any] = {"refs": refs, "fact": fact.fact}
+            if len(refs) == 1:
+                source = by_label[refs[0]]
+                entry.update({k: source[k] for k in _IDENTIFYING if k in source and k != "ref"})
+            out.append(entry)
+        return out
 
-    read_chunks = await asyncio.gather(
-        *(read(c) for c in _chunks(labelled, settings.buddy_agent_chunk_tokens))
+    results = await asyncio.gather(*(read(c) for c in chunks))
+    return [e for result in results for e in result]
+
+
+async def read_down(
+    question: str, entries: list[dict[str, Any]], on_progress: Progress = None
+) -> list[dict[str, Any]]:
+    """Context engineering for any number of records - nothing is cut off:
+    map - every record is read, in parallel chunks in time order, into the facts that help answer,
+    each with the labels it comes from;
+    reduce - while those facts are still more than the evidence budget, they are combined again,
+    level by level, keeping every label.
+    Lines without a label (errors, nothing found, coverage) are kept as they are."""
+    settings = get_settings()
+    labelled = [e for e in entries if labels(e)]
+    others = [e for e in entries if not labels(e)]
+    if not labelled:
+        return entries
+    facts = await _read_chunks(
+        question,
+        _chunks(labelled, settings.buddy_agent_chunk_tokens),
+        "Pick the records that help answer the question.",
+        on_progress,
+        f"Reading {len(labelled):,} records",
     )
-    return others + [e for chunk in read_chunks for e in chunk]
+    level = 0
+    while (
+        estimate_tokens(facts) > settings.buddy_agent_evidence_tokens
+        and level < _MAX_COMBINE_LEVELS
+        and len(facts) > 1
+    ):
+        level += 1
+        facts = await _read_chunks(
+            question,
+            _chunks(facts, settings.buddy_agent_chunk_tokens),
+            "Combine these facts into fewer, keeping every detail that matters and every label.",
+            on_progress,
+            "Putting together what was found",
+        )
+    return others + facts
 
 
-async def fold(request: AgentStepRequest) -> list[dict[str, Any]]:
+async def fold(request: AgentStepRequest, on_progress: Progress = None) -> list[dict[str, Any]]:
     settings = get_settings()
     new = flatten(request.new_results, settings.buddy_agent_item_chars)
     if estimate_tokens(new) > settings.buddy_agent_chunk_tokens:
-        new = await read_down(request.question, new)
+        new = await read_down(request.question, new, on_progress)
     evidence = list(request.evidence) + new
     if estimate_tokens(evidence) > settings.buddy_agent_evidence_tokens:
-        evidence = await read_down(request.question, evidence)
+        evidence = await read_down(request.question, evidence, on_progress)
     return evidence
 
 
@@ -333,13 +398,40 @@ async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
     such as [S3] included - Java numbers them), then `done` with the evidence and token counts."""
     settings = get_settings()
     started = time.monotonic()
+    # Streamed, the records may take longer to read: progress keeps the connection open.
+    budget = (
+        settings.buddy_agent_stream_step_seconds
+        if request.streamed
+        else settings.buddy_agent_step_seconds
+    )
+    lines: asyncio.Queue[str] = asyncio.Queue()
+    reading = asyncio.ensure_future(
+        asyncio.wait_for(fold(request, lines.put_nowait), timeout=budget)
+    )
     try:
-        evidence = await asyncio.wait_for(fold(request), timeout=settings.buddy_agent_step_seconds)
+        while True:
+            # Whichever comes first: a progress line, the end of reading, or 10 s of quiet.
+            getter = asyncio.ensure_future(lines.get())
+            finished, _ = await asyncio.wait(
+                {getter, reading}, timeout=10, return_when=asyncio.FIRST_COMPLETED
+            )
+            if getter in finished:
+                yield sse("progress", {"text": getter.result()})
+                continue
+            getter.cancel()
+            if reading in finished:
+                break
+            yield ": reading\n\n"  # a comment: keeps the connection open, shows nothing
+        while not lines.empty():
+            yield sse("progress", {"text": lines.get_nowait()})
+        evidence = reading.result()
         calls: list[AgentCall] = []
         if not request.must_answer:
-            left = settings.buddy_agent_step_seconds - (time.monotonic() - started)
-            calls = await asyncio.wait_for(plan(request, evidence), timeout=max(left, 1.0))
+            calls = await asyncio.wait_for(
+                plan(request, evidence), timeout=settings.buddy_agent_step_seconds
+            )
     except Exception as exc:  # noqa: BLE001 - the step fails as ai_unavailable
+        reading.cancel()
         logger.error(
             "buddy_agent_step_failed",
             request_id=request.request_id,
@@ -369,9 +461,12 @@ async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
     yield sse("progress", {"text": WRITING})
     usage: dict[str, int] = {}
     full: list[str] = []
+    # The answer's own time (CAREPLAN_AI_BUDDY_TIMEOUT_SECONDS) from when it starts, however long
+    # the records took to read.
+    writing = time.monotonic()
     try:
         async for text in gated_tokens(
-            answer_messages(request, evidence), request.request_id, started, usage, full
+            answer_messages(request, evidence), request.request_id, writing, usage, full
         ):
             yield sse("token", {"t": text})
     except Exception as exc:  # noqa: BLE001 - part way: the answer so far is not used

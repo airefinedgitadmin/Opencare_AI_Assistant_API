@@ -23,6 +23,9 @@ class AgentStepRequest(BaseModel):
     step: int = Field(default=1, ge=1)
     # The last step: answer from the evidence, ask for nothing more.
     must_answer: bool = False
+    # Streamed (/buddy/agent/step/stream): progress keeps the connection open, so reading a long
+    # period may take longer (CAREPLAN_AI_BUDDY_AGENT_STREAM_STEP_SECONDS).
+    streamed: bool = False
     # The tools Java offers (a tool it doesn't list is never asked for).
     tools: list[str] = Field(default_factory=list)
     # What earlier steps kept (compacted here, carried by Java between steps).
@@ -132,6 +135,42 @@ class MyDevelopment(BaseModel):
     to_date: str | None = None
 
 
+class ChartSummary(BaseModel):
+    """Exact figures over EVERY chart entry in a period, worked out by Open Care: per resident,
+    chart and day / week / month, the number of entries and each reading's min, max, average,
+    first and last. Use for trends and long periods (a month, a year)."""
+
+    resident: str | None = Field(default=None, description="Name or id; empty = every resident")
+    chart: str | None = Field(default=None, description="Part of the chart name, e.g. TPR, Fluid")
+    from_date: str | None = None
+    to_date: str | None = None
+    days: int | None = None
+    group: str | None = Field(default=None, description="day, week or month; empty = by length")
+
+
+class NotesSummary(BaseModel):
+    """EVERY note in a period counted per resident, type and day / week / month. Use with Notes
+    to see how much was written and when, over long periods."""
+
+    resident: str | None = Field(default=None, description="Name or id; empty = every resident")
+    from_date: str | None = None
+    to_date: str | None = None
+    days: int | None = None
+    group: str | None = Field(default=None, description="day, week or month; empty = by length")
+
+
+class AssessmentHistory(BaseModel):
+    """EVERY completed assessment in a period (not only the latest), newest first, with scores -
+    e.g. each monthly MUST or Waterlow over a year, to show change."""
+
+    resident: str | None = Field(default=None, description="Name or id; empty = every resident")
+    pathway: str | None = Field(default=None, description="Part of the assessment name")
+    from_date: str | None = None
+    to_date: str | None = None
+    days: int | None = None
+    with_answers: bool = False
+
+
 class ReadyToAnswer(BaseModel):
     """Call when the evidence answers the question (or nothing more can be found)."""
 
@@ -148,6 +187,9 @@ TOOLS: dict[str, type[BaseModel]] = {
     "tasks_and_traffic_lights": TasksAndTrafficLights,
     "home_documents": HomeDocuments,
     "my_development": MyDevelopment,
+    "chart_summary": ChartSummary,
+    "notes_summary": NotesSummary,
+    "assessment_history": AssessmentHistory,
 }
 TOOL_BY_CLASS: dict[str, str] = {cls.__name__: name for name, cls in TOOLS.items()}
 READY = ReadyToAnswer.__name__
@@ -157,10 +199,11 @@ ARG_NAMES = {"from_date": "from", "to_date": "to"}
 
 
 class Relevant(BaseModel):
-    """A reader's pick from a chunk of records: the ones that help answer, each as one fact."""
+    """A reader's pick from a chunk of records (or of facts already read): what helps answer, as
+    short facts, each with the labels of the records it comes from."""
 
     class Fact(BaseModel):
-        ref: str = Field(description="The record's label, e.g. S12")
-        fact: str = Field(description="What it says that matters for the question, in one line")
+        refs: list[str] = Field(description="The labels of the records it comes from, e.g. [S12]")
+        fact: str = Field(description="What they say that matters for the question, in one line")
 
     facts: list[Fact] = Field(default_factory=list)

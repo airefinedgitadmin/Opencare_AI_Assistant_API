@@ -5,6 +5,7 @@ asks for (Java's names and arguments), the evidence it keeps between steps, read
 results down to labelled facts, the answer prompt, and errors.
 """
 
+import re
 from typing import Any
 
 import pytest
@@ -230,20 +231,25 @@ async def test_large_results_are_read_down_to_the_records_that_help(
         records = str(messages[0].content)
         chunks_read.append(records.count('"ref"'))
         keep = (
-            [Relevant.Fact(ref="S3", fact="Temperature 38.4 on 03/11")] if '"S3"' in records else []
+            # A label the chunk didn't hold (S99) is dropped, never invented into the evidence.
+            [Relevant.Fact(refs=["S3", "S99"], fact="Temperature 38.4 on 03/11")]
+            if '"S3"' in records
+            else []
         )
         return Relevant(facts=keep)
 
     monkeypatch.setattr(agent, "invoke_structured", reader)
-    kept = await agent.read_down("Has David had a temperature?", entries)
+    progress: list[str] = []
+    kept = await agent.read_down("Has David had a temperature?", entries, progress.append)
 
-    assert len(chunks_read) > 1  # read in several chunks
+    assert len(chunks_read) > 1  # every record read, in several chunks
     assert sum(chunks_read) == 12
+    assert progress[-1] == f"Reading 12 records, part {len(chunks_read)} of {len(chunks_read)}"
     assert {"tool": "chart_entries", "args": {}, "more_not_returned": 40} in kept
-    facts = [e for e in kept if e.get("ref")]
+    facts = [e for e in kept if e.get("refs")]
     assert facts == [
         {
-            "ref": "S3",
+            "refs": ["S3"],
             "resident": "David Stirling",
             "when": "03/11/2026 08:00",
             "chart": "TPR",
@@ -267,3 +273,51 @@ def test_without_the_api_key_it_is_refused(base_env: None) -> None:
     with TestClient(create_app()) as client:
         response = client.post("/buddy/agent/step", json=_request())
     assert response.status_code == 401
+
+
+async def test_facts_still_too_many_are_combined_keeping_every_label(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A year of notes: every one is read (map); the facts, still over the evidence budget, are
+    combined (reduce) into fewer, each keeping the labels of all the notes it comes from."""
+    monkeypatch.setenv("CAREPLAN_AI_BUDDY_AGENT_CHUNK_TOKENS", "500")
+    monkeypatch.setenv("CAREPLAN_AI_BUDDY_AGENT_EVIDENCE_TOKENS", "1000")
+    from careplan_ai.core.config import get_settings
+
+    get_settings.cache_clear()
+    notes = [
+        {
+            "ref": f"S{i}",
+            "resident": "Agnes McPhail",
+            "when": f"{1 + i % 28:02d}/{1 + i // 28:02d}/2026",
+            "type": "Carer Notes",
+            "text": f"Agnes ate half her lunch and was settled. {'x' * 120}",
+        }
+        for i in range(1, 301)
+    ]
+    rounds: list[str] = []
+
+    async def reader(role: str, schema: type, messages: list[BaseMessage]) -> Relevant:
+        instruction = str(messages[1].content)
+        records = str(messages[0].content)
+        refs = sorted(set(re.findall(r'"(S\d+)"', records)), key=lambda r: int(r[1:]))
+        rounds.append("combine" if instruction.startswith("Combine") else "read")
+        if instruction.startswith("Combine"):
+            return Relevant(
+                facts=[Relevant.Fact(refs=refs, fact="Ate about half at lunch; settled")]
+            )
+        return Relevant(
+            facts=[
+                Relevant.Fact(refs=[r], fact="Ate half her lunch; settled " + "y" * 60)
+                for r in refs
+            ]
+        )
+
+    monkeypatch.setattr(agent, "invoke_structured", reader)
+    kept = await agent.read_down("How has Agnes eaten this year?", notes)
+
+    assert rounds.count("read") > 1 and "combine" in rounds
+    assert agent.estimate_tokens(kept) <= 1000
+    cited = {r for e in kept for r in e["refs"]}
+    assert cited == {f"S{i}" for i in range(1, 301)}  # every note still cited
+    get_settings.cache_clear()
