@@ -89,6 +89,27 @@ class TestBuildPrompt:
 
 
 class TestSplitAnswer:
+    def test_source_lines_without_the_sources_label_are_sources_once(self) -> None:
+        # Tester 01/12/2026: "Summarise David Stirling's last 3 days" showed them as text, twice.
+        text, sources = split_answer(
+            "David has no notes in the last 3 days.\n\n"
+            "[Source: Notes · Daily Note · 12/10/2026 13:47]\n"
+            "[Source: Observations · Food chart · 31/07/2026 11:59]\n"
+            "[Source: Notes · Daily Note · 12/10/2026 13:47]"
+        )
+        assert text == "David has no notes in the last 3 days."
+        assert [(s.area, s.date) for s in sources] == [
+            ("Notes", "12/10/2026 13:47"),
+            ("Observations", "31/07/2026 11:59"),
+        ]
+
+    def test_a_source_inside_a_sentence_stays_text(self) -> None:
+        text, sources = split_answer(
+            "See [Source: Notes · Daily Note · 12/10/2026 13:47] for more."
+        )
+        assert "[Source:" in text
+        assert sources == []
+
     def test_sources_line_is_parsed_and_removed(self) -> None:
         text, sources = split_answer(
             "Ewan ate well.\nSources: [Source: Notes · Carer Note · 23/11/2026 14:10] "

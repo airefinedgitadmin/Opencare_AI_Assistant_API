@@ -71,6 +71,9 @@ def recent_history(history: list[BuddyTurn]) -> list[BuddyTurn]:
 _SOURCES_LINE = re.compile(r"^\s*\**Sources:?\**\s*(.*)$", re.IGNORECASE)
 _NEXT_LINE = re.compile(r"^\s*\**Next:?\**", re.IGNORECASE)
 _SOURCE_ITEM = re.compile(r"\[Source:\s*([^\]]+)\]", re.IGNORECASE)
+# A line of nothing but [Source: ...] items, without the "Sources:" label (tester 01/12/2026:
+# they were shown as text, twice, and no sources were listed).
+_ONLY_SOURCES_LINE = re.compile(r"^\s*(?:\[Source:[^\]]+\][\s,;·]*)+$", re.IGNORECASE)
 
 
 def _source(text: str) -> BuddySource | None:
@@ -96,8 +99,8 @@ def split_answer(text: str) -> tuple[str, list[BuddySource]]:
         if _NEXT_LINE.match(line):
             continue
         match = _SOURCES_LINE.match(line)
-        if match:
-            for item in _SOURCE_ITEM.findall(match.group(1)):
+        if match or _ONLY_SOURCES_LINE.match(line):
+            for item in _SOURCE_ITEM.findall(match.group(1) if match else line):
                 source = _source(item)
                 if source is None:
                     continue
