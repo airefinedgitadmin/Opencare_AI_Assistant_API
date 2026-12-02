@@ -183,6 +183,16 @@ class TestNothingHardCoded:
     def test_the_shipped_prompt_uses_only_known_placeholders(self) -> None:
         build_prompt(_request())  # raises on an unknown one
 
+    def test_tester_findings_01_12_2026_are_in_the_rules(self) -> None:
+        prompt = build_prompt(_request())
+        # A quiet resident's summary gives the date of their last records.
+        assert "give the date of their latest note and latest chart entry" in prompt
+        # How am I doing: no counts repeated; not_scheduled is not late.
+        assert "never call it late or not on time" in prompt
+        # Profile fields, and older records for the residents asked about.
+        assert "cite [Source: Profile" in prompt
+        assert "an older record is never reported as missing" in prompt
+
     def test_a_guidance_link_is_never_answered_from_its_title(self) -> None:
         # Live test 01/12/2026: with no Visiting Policy in Buddy knowledge, only a guidance
         # link titled "Visiting Policy", the answer described what the policy says.
