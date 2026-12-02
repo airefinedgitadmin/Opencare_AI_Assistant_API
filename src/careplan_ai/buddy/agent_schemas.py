@@ -180,6 +180,43 @@ class HowTo(BaseModel):
     resident: str | None = Field(default=None, description="Name or id, for a link to their screen")
 
 
+class StatsFilters(BaseModel):
+    user: str = Field(default="me", description="me, any (the whole home), or a staff user_id")
+    resident_id: int | None = None
+    event_type: str | None = Field(
+        default=None,
+        description="observation_entry, assessment_completed, care_plan_created or note_created",
+    )
+    item_name: str | None = Field(
+        default=None, description="Part of the chart, assessment or note type, e.g. Fluid Chart"
+    )
+    due_status: str | None = Field(
+        default=None, description="on_time, overdue, not_scheduled or not_tracked"
+    )
+    from_date: str | None = Field(default=None, description="dd/MM/yyyy")
+    to_date: str | None = Field(default=None, description="dd/MM/yyyy")
+
+
+class GetStats(BaseModel):
+    """Counts, on-time percentages or a list of what staff recorded (observation entries,
+    assessments, care plans, notes), with how each stood against its schedule when it was saved.
+    Open Care decides who may see what. The result has a chart_id for a chart."""
+
+    measure: str = Field(default="count", description="count, on_time_pct or list")
+    filters: StatsFilters = Field(default_factory=StatsFilters)
+    group_by: list[str] = Field(
+        default_factory=list,
+        description="Up to two of: item_name, event_type, resident, user, due_status, day, week, "
+        "month, weekday, hour_band",
+    )
+
+
+class FindStaff(BaseModel):
+    """Staff members at the home by name (managers only): user_id, name and role."""
+
+    name: str | None = None
+
+
 class ReadyToAnswer(BaseModel):
     """Call when the evidence answers the question (or nothing more can be found)."""
 
@@ -200,6 +237,8 @@ TOOLS: dict[str, type[BaseModel]] = {
     "notes_summary": NotesSummary,
     "assessment_history": AssessmentHistory,
     "how_to": HowTo,
+    "get_stats": GetStats,
+    "find_staff": FindStaff,
 }
 TOOL_BY_CLASS: dict[str, str] = {cls.__name__: name for name, cls in TOOLS.items()}
 READY = ReadyToAnswer.__name__

@@ -72,3 +72,16 @@ def test_sub_tasks_run_in_waves_by_dependency() -> None:
 def test_questions_are_cleaned() -> None:
     assert guardrails.clean_question("  hi\x00 there\x07 ") == "hi there"
     assert len(guardrails.clean_question("x" * 9000)) == 4000
+
+
+def test_statistics_skills_and_tools_and_javas_nested_argument_names(base_env: None) -> None:
+    from careplan_ai.buddy.orchestrator.tools import _java_args
+
+    skills = all_skills()
+    assert skills["statistics"].tools == ("get_stats", "my_development")
+    assert skills["staff_statistics"].tools == ("find_staff", "get_stats")
+    assert {"get_stats", "find_staff"} <= set(TOOLS)
+    args = {"measure": "count", "group_by": ["week"],
+            "filters": {"user": "me", "from_date": "01/11/2026", "to_date": None, "item_name": ""}}
+    assert _java_args(args) == {"measure": "count", "group_by": ["week"],
+                                "filters": {"user": "me", "from": "01/11/2026"}}

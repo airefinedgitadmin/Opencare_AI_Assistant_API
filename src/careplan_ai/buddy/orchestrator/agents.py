@@ -228,6 +228,8 @@ _WHAT = {
     "home_documents": "Searched the home's documents",
     "my_development": "Read your figures",
     "how_to": "Found the Open Care guide",
+    "get_stats": "Worked out the figures",
+    "find_staff": "Looked up the staff member",
 }
 
 

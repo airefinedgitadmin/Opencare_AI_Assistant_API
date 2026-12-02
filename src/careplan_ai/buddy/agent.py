@@ -63,6 +63,8 @@ _PROGRESS = {
     "notes_summary": "note counts",
     "assessment_history": "assessment history",
     "how_to": "Open Care guides",
+    "get_stats": "figures",
+    "find_staff": "staff",
 }
 
 
