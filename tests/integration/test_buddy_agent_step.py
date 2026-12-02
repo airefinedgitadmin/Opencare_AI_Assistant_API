@@ -324,3 +324,54 @@ async def test_facts_still_too_many_are_combined_keeping_every_label(
     cited = {r for e in kept for r in e["refs"]}
     assert cited == {f"S{i}" for i in range(1, 301)}  # every note still cited
     get_settings.cache_clear()
+
+
+def test_how_to_questions_call_how_to_and_the_answer_keeps_the_card_and_link(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planner = FakePlanner(
+        [{"name": "HowTo", "args": {"topic": "add a note", "resident": "Agnes McPhail"}}]
+    )
+    monkeypatch.setattr(agent, "invoke_with_tools", planner)
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/buddy/agent/step",
+            headers=HEADERS,
+            json=_request(question="How do I add a note for Agnes?", tools=["how_to", "notes"]),
+        )
+
+    body = response.json()
+    assert body["calls"] == [
+        {"id": "t0", "name": "how_to", "args": {"topic": "add a note", "resident": "Agnes McPhail"}}
+    ]
+    assert body["progress"] == "Reading Agnes McPhail's Open Care guides"
+    assert planner.tools == ["HowTo", "Notes", "ReadyToAnswer"]
+    assert "call how_to with the topic" in planner.prompts[0]
+
+    ready = FakePlanner([{"name": "ReadyToAnswer", "args": {"reason": "ok"}}])
+    monkeypatch.setattr(agent, "invoke_with_tools", ready)
+    model = FakeAnswerModel("Open the Notes tab [S1].\n\n[[howto:notes]]")
+    monkeypatch.setattr(service, "get_buddy_model", lambda: model)
+    guide = {
+        "ref": "S1",
+        "title": "Add a note",
+        "steps": ["Open the Notes tab and click Add Note."],
+        "card": "[[howto:notes]]",
+        "link": "/service-user/daily-notes?id=81362",
+    }
+    results = [
+        {"id": "t0", "name": "how_to", "args": {}, "result": {"ok": True, "items": [guide]}}
+    ]
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/buddy/agent/step",
+            headers=HEADERS,
+            json=_request(question="How do I add a note for Agnes?", step=2, new_results=results),
+        )
+
+    assert response.json()["action"] == "answer"
+    prompt = str(model.sent[0].content)
+    assert "[[howto:notes]]" in prompt
+    assert "/service-user/daily-notes?id=81362" in prompt
+    assert "Never invent a link or a card." in prompt
+    assert "even when the evidence holds them" in prompt

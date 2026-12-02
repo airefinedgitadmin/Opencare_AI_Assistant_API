@@ -171,6 +171,15 @@ class AssessmentHistory(BaseModel):
     with_answers: bool = False
 
 
+class HowTo(BaseModel):
+    """How to do something in Open Care ("add a note", "record TPR", "report a fall"): the
+    home's how-to guides that fit - steps, click path, the card with screenshots and a direct
+    link to the screen (for the resident when one is given)."""
+
+    topic: str | None = Field(default=None, description="What they want to do; empty = list all")
+    resident: str | None = Field(default=None, description="Name or id, for a link to their screen")
+
+
 class ReadyToAnswer(BaseModel):
     """Call when the evidence answers the question (or nothing more can be found)."""
 
@@ -190,6 +199,7 @@ TOOLS: dict[str, type[BaseModel]] = {
     "chart_summary": ChartSummary,
     "notes_summary": NotesSummary,
     "assessment_history": AssessmentHistory,
+    "how_to": HowTo,
 }
 TOOL_BY_CLASS: dict[str, str] = {cls.__name__: name for name, cls in TOOLS.items()}
 READY = ReadyToAnswer.__name__

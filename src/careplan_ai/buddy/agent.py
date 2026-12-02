@@ -59,6 +59,10 @@ _PROGRESS = {
     "tasks_and_traffic_lights": "tasks",
     "home_documents": "home documents",
     "my_development": "your records",
+    "chart_summary": "chart figures",
+    "notes_summary": "note counts",
+    "assessment_history": "assessment history",
+    "how_to": "Open Care guides",
 }
 
 
