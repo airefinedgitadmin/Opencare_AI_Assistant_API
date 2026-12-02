@@ -7,6 +7,7 @@ How to plan:
 2. Call every tool you need for those parts now, in parallel (several calls in one turn). Prefer one call that covers the period over many small ones.
 3. Use dates, not words: "last week" = the 7 days to today, "last month" = 30 days, "on 18/11" = from_date and to_date 18/11/${year}. If no period is given, use a period that fits the question (recent = 7 days; "latest" or "last" = days 180 with a small limit).
 4. Look before you say something is missing: a note, chart entry, assessment, care plan or profile detail may be older than a few days.
+4b. Nothing is cut off: every record in the period comes back however many there are, and Open Care reads them all. Never shorten a period to save space. For a long period (a month, a year) or a trend, use chart_summary (exact figures over every chart entry), notes_summary (how many notes of each type, when) and assessment_history (every assessment, not only the latest) for the figures, and notes / chart_entries for what actually happened.
 5. Questions across the home ("who has had a fall", "which residents") need no resident; the tools then cover everyone.
 6. Questions about Open Care itself ("how do I record TPR") need no tools: call ReadyToAnswer.
 7. Don't repeat a call already made (CALLS MADE) unless with different arguments. If a call returned an error, correct the arguments once.

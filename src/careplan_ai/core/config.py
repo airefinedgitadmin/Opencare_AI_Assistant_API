@@ -201,6 +201,9 @@ class Settings(BaseSettings):
     # --- agentic Buddy (/buddy/agent/step; Java runs the loop and the tools) ---
     # Time for one step's model calls (planning, reading chunks); over it the step fails (502).
     buddy_agent_step_seconds: float = 40.0
+    # The same for a streamed step: progress keeps the connection open, so a long period (a year
+    # of notes) is read in full rather than cut short.
+    buddy_agent_stream_step_seconds: float = 240.0
     # Evidence kept across steps (estimated tokens); above it, it is read down to what matters.
     buddy_agent_evidence_tokens: int = Field(default=12_000, ge=1_000)
     # New records above this (estimated tokens) are read in parallel chunks of this size.
