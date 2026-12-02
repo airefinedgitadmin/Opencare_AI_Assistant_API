@@ -40,6 +40,12 @@ dev = [
     "mypy>=1.13",
 ]
 
+# The browser agent (careplan_ai.browser) - an internal tool, not part of the service image:
+# pip install ".[browser]". It uses an installed Chrome, else: python -m playwright install chromium
+browser = [
+    "playwright>=1.47",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
