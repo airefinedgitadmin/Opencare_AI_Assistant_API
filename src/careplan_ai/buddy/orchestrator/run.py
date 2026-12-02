@@ -40,6 +40,8 @@ SKILL_WORDS = {
     "portal_how_to": "Finding the Open Care guide",
     "care_situation": "Checking the records for this situation",
     "general_knowledge": "Answering from general knowledge",
+    "statistics": "Working out the figures",
+    "staff_statistics": "Working out the staff figures",
 }
 
 

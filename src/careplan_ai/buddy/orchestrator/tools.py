@@ -22,6 +22,19 @@ class ToolRunner(Protocol):
     async def run(self, name: str, args: dict[str, Any]) -> dict[str, Any]: ...
 
 
+def _java_args(value: Any) -> Any:
+    """Java's argument names (from_date -> from), empty values left out, at any depth."""
+    if isinstance(value, dict):
+        return {
+            ARG_NAMES.get(k, k): _java_args(v)
+            for k, v in value.items()
+            if v not in (None, "", [], {})
+        }
+    if isinstance(value, list):
+        return [_java_args(v) for v in value]
+    return value
+
+
 class OpenCareTools:
     """POST {tool_url} {"request_id", "name", "args"} with the user's X-Authorization."""
 
@@ -34,7 +47,7 @@ class OpenCareTools:
         self.calls: list[dict[str, Any]] = []
 
     async def run(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
-        java_args = {ARG_NAMES.get(k, k): v for k, v in args.items() if v not in (None, "", [])}
+        java_args = _java_args(args)
         body = {"request_id": self.request_id, "name": name, "args": java_args}
         started = time.monotonic()
         client = self._client or httpx.AsyncClient()

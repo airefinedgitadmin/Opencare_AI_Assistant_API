@@ -15,6 +15,7 @@ from careplan_ai.agents.base.llm import invoke_structured, invoke_with_tools
 from careplan_ai.buddy import prompt_files
 from careplan_ai.buddy.agent import estimate_tokens, flatten, labels, read_down
 from careplan_ai.buddy.agent_schemas import TOOLS
+from careplan_ai.buddy.orchestrator import memory
 from careplan_ai.buddy.orchestrator.schemas import (
     Findings,
     GeneralAnswer,
@@ -61,6 +62,7 @@ def base_values(req: OrchestrateRequest) -> dict[str, str]:
         "screen": req.screen or "Open Care",
         "on_screen": on_screen,
         "question": req.question,
+        "memory": memory.as_text(req.memory),
     }
 
 
@@ -228,6 +230,8 @@ _WHAT = {
     "home_documents": "Searched the home's documents",
     "my_development": "Read your figures",
     "how_to": "Found the Open Care guide",
+    "get_stats": "Worked out the figures",
+    "find_staff": "Looked up the staff member",
 }
 
 

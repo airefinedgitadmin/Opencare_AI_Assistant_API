@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from careplan_ai.buddy.orchestrator.memory import Memory
 from careplan_ai.buddy.schemas import BuddyTurn, BuddyUser
 
 
@@ -33,6 +34,8 @@ class OrchestrateRequest(BaseModel):
     chart_metrics: list[ChartMetric] = Field(default_factory=list)
     # Card tokens Open Care can draw, e.g. {"today": "today's tasks for the home", ...}
     cards: dict[str, str] = Field(default_factory=dict)
+    # Buddy's memory: this chat's state and what is remembered about the user (context only).
+    memory: Memory | None = None
 
 
 # --- the planner's plan -------------------------------------------------------------------------
