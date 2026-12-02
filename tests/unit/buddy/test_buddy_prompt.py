@@ -204,6 +204,14 @@ class TestNothingHardCoded:
     def test_the_shipped_prompt_uses_only_known_placeholders(self) -> None:
         build_prompt(_request())  # raises on an unknown one
 
+    def test_latest_observations_give_their_real_age_and_only_known_tokens(self) -> None:
+        # Live test 02/12/2026: David Stirling's entries from July to October were called
+        # "the last 48 hours", and [[chart:tpr:...]] / [[chart:body-map:...]] were made up.
+        prompt = build_prompt(_request())
+        assert '"in the last 48 hours" only when every row is within 48 hours of now' in prompt
+        assert "strictly newest first by date and time" in prompt
+        assert "never make up another" in prompt
+
     def test_tester_findings_01_12_2026_are_in_the_rules(self) -> None:
         prompt = build_prompt(_request())
         # A quiet resident's summary gives the date of their last records.
