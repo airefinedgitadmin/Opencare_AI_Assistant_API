@@ -204,6 +204,10 @@ class TestNothingHardCoded:
     def test_the_shipped_prompt_uses_only_known_placeholders(self) -> None:
         build_prompt(_request())  # raises on an unknown one
 
+    def test_a_summary_stays_short_however_many_records(self) -> None:
+        # Live test 02/12/2026: "Summarise David Stirling's last month" ran to 4,000 tokens.
+        assert "the whole answer at most about 250 words" in build_prompt(_request())
+
     def test_latest_observations_give_their_real_age_and_only_known_tokens(self) -> None:
         # Live test 02/12/2026: David Stirling's entries from July to October were called
         # "the last 48 hours", and [[chart:tpr:...]] / [[chart:body-map:...]] were made up.

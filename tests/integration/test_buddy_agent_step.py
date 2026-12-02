@@ -158,6 +158,9 @@ def test_with_the_results_in_it_answers_citing_the_labels(
     assert '"ref": "S1"' in prompt
     assert "Cite every fact from a record with its label" in prompt
     assert "The nurse in charge and Stobhill's procedures decide what happens next." in prompt
+    assert "which Open Care records to complete for it" in prompt
+    assert "never rate a resident yourself" in prompt
+    assert "at most about 250 words" in prompt
 
 
 def test_the_last_step_answers_without_planning(
