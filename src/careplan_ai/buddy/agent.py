@@ -239,7 +239,11 @@ async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> lis
 # --- 3. answer -----------------------------------------------------------------------------------
 
 
-async def write_answer(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> AIMessage:
+async def write_answer(
+    request: AgentStepRequest, evidence: list[dict[str, Any]], started: float
+) -> AIMessage:
+    """The answer, within what is left of the step's time (CAREPLAN_AI_BUDDY_TIMEOUT_SECONDS from
+    the step's start), so a step that read records first still ends before Java stops waiting."""
     values = {
         **_base_values(request),
         "evidence": _json(evidence),
@@ -250,7 +254,7 @@ async def write_answer(request: AgentStepRequest, evidence: list[dict[str, Any]]
         *_history(request),
         HumanMessage(content=request.question),
     ]
-    result = await _invoke(messages, request.request_id, time.monotonic())
+    result = await _invoke(messages, request.request_id, started)
     return result if isinstance(result, AIMessage) else AIMessage(content=_text(result))
 
 
@@ -284,7 +288,7 @@ async def step(request: AgentStepRequest) -> AgentStepResponse:
                 model=model_for_role("reader")[1],
                 latency_ms=int((time.monotonic() - started) * 1000),
             )
-        message = await write_answer(request, evidence)
+        message = await write_answer(request, evidence, started)
     except Exception as exc:
         logger.error(
             "buddy_agent_step_failed",
