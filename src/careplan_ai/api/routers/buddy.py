@@ -5,13 +5,15 @@ Internal only: called by the Java backend with the shared X-Api-Key, never by th
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from careplan_ai.api.dependencies import require_api_key
 from careplan_ai.buddy import agent, kb, streaming
 from careplan_ai.buddy.agent_schemas import AgentStepRequest, AgentStepResponse
 from careplan_ai.buddy.kb import KbIndexResult
+from careplan_ai.buddy.orchestrator import run
+from careplan_ai.buddy.orchestrator.schemas import OrchestrateRequest
 from careplan_ai.buddy.schemas import BuddyChatRequest, BuddyChatResponse
 from careplan_ai.buddy.service import BuddyAiUnavailable, answer
 from careplan_ai.core.config import get_settings
@@ -50,6 +52,22 @@ async def buddy_agent_step_stream(
     answer token by token, then `done`; or `error`."""
     return StreamingResponse(
         agent.step_events(payload), media_type="text/event-stream", headers=STREAM_HEADERS
+    )
+
+
+@router.post("/orchestrate/stream", responses={200: {"content": {"text/event-stream": {}}}})
+@limiter.limit(generation_limit_value)
+async def buddy_orchestrate_stream(
+    request: Request,
+    payload: OrchestrateRequest,
+    _: None = Depends(require_api_key),
+    x_opencare_authorization: str = Header(alias="X-Opencare-Authorization", min_length=1),
+) -> StreamingResponse:
+    """The orchestrated Buddy: plan, parallel agents calling Open Care's tools with the user's
+    token, the written answer and the guardrails - as `step`, `token`, `done` / `error` events."""
+    runner = run.tools_for_request(payload, x_opencare_authorization)
+    return StreamingResponse(
+        run.orchestrate(payload, runner), media_type="text/event-stream", headers=STREAM_HEADERS
     )
 
 
