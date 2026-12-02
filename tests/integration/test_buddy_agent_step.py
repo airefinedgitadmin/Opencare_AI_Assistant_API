@@ -161,6 +161,11 @@ def test_with_the_results_in_it_answers_citing_the_labels(
     assert "which Open Care records to complete for it" in prompt
     assert "never rate a resident yourself" in prompt
     assert "at most about 250 words" in prompt
+    # Tester 02/12/2026: no invented features, no graphs described in words, no stray safety line.
+    assert "never say where to \"view or generate\" charts" in prompt
+    assert "never describe in words what a graph \"would show\"" in prompt
+    assert "belongs only to a care situation" in prompt
+    assert "A table has at most 3 columns" in prompt
 
 
 def test_the_last_step_answers_without_planning(
