@@ -380,3 +380,33 @@ def test_how_to_questions_call_how_to_and_the_answer_keeps_the_card_and_link(
     assert "/service-user/daily-notes?id=81362" in prompt
     assert "Never invent a link or a card." in prompt
     assert "even when the evidence holds them" in prompt
+
+
+def test_the_ai_chooses_the_charts_and_cards_and_the_guardrail_keeps_only_real_ones(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply = ("**Agnes's TPR [S1].**\n\n[[chart:line:temp:81362]]\n[[chart:line:temp:99999]]\n"
+             "[[chart:bar:fluid:81362]]\n[[must:81362]]\n[[made:up]]")
+    model = FakeAnswerModel(reply)
+    monkeypatch.setattr(agent, "invoke_with_tools", FakePlanner())
+    monkeypatch.setattr(service, "get_buddy_model", lambda: model)
+    evidence = [{"ref": "S1", "resident": "Agnes McPhail", "resident_id": "81362",
+                 "chart": "TPR & BP", "value": "Temperature: 36.6"}]
+    request = _request(
+        step=5, must_answer=True, question="give me summary for tpr to Agnes?", evidence=evidence,
+        chart_metrics=[{"metric": "temp", "label": "Temperature", "types": ["line", "bar"]},
+                       {"metric": "stats", "label": "a get_stats result", "types": ["bar"],
+                        "scope": "result"}],
+        cards={"must:<id>": "a resident's latest MUST score"},
+    )
+    with TestClient(create_app()) as client:
+        body = client.post("/buddy/agent/step", headers=HEADERS, json=request).json()
+    # The prompt offers exactly Open Care's charts and cards; no rule from the question's words.
+    prompt = str(model.sent[0].content)
+    assert "- temp (Temperature; resident): line, bar" in prompt
+    assert "[[must:<id>]] = a resident's latest MUST score" in prompt
+    # Only real charts and cards for ids the tools returned are kept.
+    assert "[[chart:line:temp:81362]]" in body["answer_markdown"]
+    assert "[[must:81362]]" in body["answer_markdown"]
+    for gone in ("99999", "fluid", "made:up"):
+        assert gone not in body["answer_markdown"]

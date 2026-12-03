@@ -5,19 +5,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from careplan_ai.buddy.orchestrator.memory import Memory
-from careplan_ai.buddy.schemas import BuddyTurn, BuddyUser
+from careplan_ai.buddy.schemas import BuddyTurn, BuddyUser, ChartMetric
 
-
-class ChartMetric(BaseModel):
-    """A chart Open Care can draw from its records (Java sends the list it supports)."""
-
-    metric: str
-    label: str = ""
-    # line, area, bar, stacked_bar, pie, doughnut, scatter, heatmap - the ones that suit the data
-    types: list[str] = Field(default_factory=list)
-    # resident (needs a resident id), home (the whole home) or result (a get_stats result's
-    # chart_id)
-    scope: Literal["resident", "home", "result"] = "resident"
+__all__ = ["ChartMetric"]
 
 
 class OrchestrateRequest(BaseModel):
