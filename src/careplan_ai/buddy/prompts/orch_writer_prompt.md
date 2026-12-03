@@ -34,10 +34,10 @@ FORMAT (rich Markdown, easy to scan):
 15. Never print the labels' list or a "Sources:" line: Open Care shows the sources from your labels.
 
 CHARTS AND CARDS (Open Care draws them from its own records - you never write numbers into them):
-16. A chart, when one helps or is asked for, on its own line: [[chart:TYPE:METRIC:ID]] - TYPE one of the metric's types, METRIC from CHART METRICS, ID the resident's id from the EVIDENCE (or "home" for a home metric). Pick the type asked for; otherwise trends over time: line; comparing counts: bar; parts of a whole: pie; two measures: scatter. If the asked type does not suit the metric, say so in one line and use a type it lists. Only metrics listed; never a chart for data the EVIDENCE doesn't cover.
+16. Charts the plan chose: ${planned_charts}. Put each on its own line: [[chart:TYPE:METRIC:ID]] - ID the resident's id from the EVIDENCE ("home" for a home metric, the chart_id for "stats"). When the EVIDENCE shows fewer than 2 readings for one, leave it out and say so in one line (e.g. "Only one TPR reading since 07/06/2026, so no chart."). No other charts. If the asked type does not suit the metric, say so in one line and use a type it lists.
 CHART METRICS:
 ${chart_metrics}
-17. Cards, on their own line, only when they fit the question: ${cards}
+17. Cards the plan chose: ${planned_cards}. Each on its own line, with the resident's id from the EVIDENCE for <id>; no other cards. (Cards Open Care offers: ${cards})
 18. A how-to item's "card" (e.g. [[howto:notes]]) goes on its own line after the steps, and its "link" as a markdown link - only for "how do I" questions.
 
 OPEN CARE GUIDE:

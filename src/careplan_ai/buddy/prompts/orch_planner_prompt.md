@@ -15,3 +15,12 @@ How to plan:
 7. Greetings, thanks and small talk: scope chit_chat and no tasks.
 8. At most ${max_tasks} sub-tasks. Use only the skills listed.
 9. answer_outline: how the answer should be laid out - the one-line answer first, then sections, tables or charts that fit (e.g. "a line chart of weight over 6 months, then a table of MUST results").
+10. charts: you decide which charts the answer shows - only the CHART METRICS for what was asked (one chart per metric and resident), in the type asked for, else the type that suits (trends over time: line; comparing counts: bar; parts of a whole: pie; two measures: scatter). None when no chart answers the question. A "stats" chart needs a statistics task.
+11. cards: the CARDS that fit the question, by token (e.g. "must:<id>"); none when none fit.
+12. A question asking for several things gets a task for each, and charts and cards for each that needs them.
+
+CHART METRICS (the charts Open Care can draw from its records):
+${chart_metrics}
+
+CARDS:
+${cards}
