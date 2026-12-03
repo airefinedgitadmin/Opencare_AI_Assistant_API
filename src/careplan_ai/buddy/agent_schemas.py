@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from careplan_ai.buddy.schemas import BuddyTurn, BuddyUser
+from careplan_ai.buddy.schemas import BuddyTurn, BuddyUser, ChartMetric
 
 
 class AgentStepRequest(BaseModel):
@@ -33,6 +33,9 @@ class AgentStepRequest(BaseModel):
     # The results of the calls asked for in the previous step: {id, name, args, result}.
     new_results: list[dict[str, Any]] = Field(default_factory=list)
     calls_made: list[dict[str, Any]] = Field(default_factory=list)
+    # The charts and cards Open Care can draw: the AI chooses from these for the answer.
+    chart_metrics: list[ChartMetric] = Field(default_factory=list)
+    cards: dict[str, str] = Field(default_factory=dict)
 
 
 class AgentCall(BaseModel):

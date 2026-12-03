@@ -34,6 +34,7 @@ from careplan_ai.buddy.agent_schemas import (
     ReadyToAnswer,
     Relevant,
 )
+from careplan_ai.buddy.orchestrator import guardrails
 from careplan_ai.buddy.prompt import recent_history, split_answer
 from careplan_ai.buddy.service import BuddyAiUnavailable, _invoke, _text
 from careplan_ai.buddy.streaming import AI_UNAVAILABLE, gated_tokens, sse
@@ -312,11 +313,33 @@ async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> lis
 # --- 3. answer -----------------------------------------------------------------------------------
 
 
+def metric_lines(metrics: list[Any]) -> str:
+    """CHART METRICS as the AI sees them (the list Java sends)."""
+    return "\n".join(
+        f"- {m.metric} ({m.label or m.metric}; {m.scope}): {', '.join(m.types)}" for m in metrics
+    ) or "(none - no charts)"
+
+
+def card_lines(cards: dict[str, str]) -> str:
+    return "; ".join(f"[[{k}]] = {v}" for k, v in cards.items()) or "(none)"
+
+
+def checked_tokens(request: AgentStepRequest, text: str, evidence: list[dict[str, Any]]) -> str:
+    """Guardrail: only charts and cards Open Care offers, for ids the tools really returned."""
+    checked, dropped = guardrails.check_tokens(text, request.chart_metrics, request.cards,
+                                               _json(evidence))
+    if dropped:
+        logger.info("buddy_agent_tokens_dropped", request_id=request.request_id, dropped=dropped)
+    return checked
+
+
 def answer_messages(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> list[BaseMessage]:
     values = {
         **_base_values(request),
         "evidence": _json(evidence),
         "open_care_guide": prompt_files.load(prompt_files.OPEN_CARE_GUIDE),
+        "chart_metrics": metric_lines(request.chart_metrics),
+        "cards": card_lines(request.cards),
     }
     return [
         SystemMessage(content=_fill(ANSWER_PROMPT, values)),
@@ -374,6 +397,7 @@ async def step(request: AgentStepRequest) -> AgentStepResponse:
         )
         raise BuddyAiUnavailable(str(exc)) from exc
     text, _ = split_answer(_text(message))
+    text = checked_tokens(request, text, evidence)
     tokens_in, tokens_out = _usage(message)
     logger.info(
         "buddy_agent_answer",
@@ -485,6 +509,7 @@ async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
         yield sse("error", AI_UNAVAILABLE)
         return
     text, _ = split_answer("".join(full))
+    text = checked_tokens(request, text, evidence)
     done = AgentStepResponse(
         action="answer",
         evidence=evidence,

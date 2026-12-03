@@ -12,7 +12,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 from careplan_ai.agents.base.llm import invoke_structured, invoke_with_tools
-from careplan_ai.buddy import prompt_files
+from careplan_ai.buddy import agent, prompt_files
 from careplan_ai.buddy.agent import estimate_tokens, flatten, labels, read_down
 from careplan_ai.buddy.agent_schemas import TOOLS
 from careplan_ai.buddy.orchestrator import memory
@@ -95,14 +95,11 @@ def fallback_plan(req: OrchestrateRequest) -> Plan:
 
 def metric_lines(req: OrchestrateRequest) -> str:
     """CHART METRICS as the planner and the writer see them (the list Java sends)."""
-    return "\n".join(
-        f"- {m.metric} ({m.label or m.metric}; {m.scope}): {', '.join(m.types)}"
-        for m in req.chart_metrics
-    ) or "(none - no charts)"
+    return agent.metric_lines(req.chart_metrics)
 
 
 def card_lines(req: OrchestrateRequest) -> str:
-    return "; ".join(f"[[{k}]] = {v}" for k, v in req.cards.items()) or "(none)"
+    return agent.card_lines(req.cards)
 
 
 def checked_choices(plan: Plan, req: OrchestrateRequest) -> Plan:
