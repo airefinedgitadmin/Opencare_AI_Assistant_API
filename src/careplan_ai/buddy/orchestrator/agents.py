@@ -93,10 +93,42 @@ def fallback_plan(req: OrchestrateRequest) -> Plan:
     return Plan(understanding=req.question, scope="mixed", tasks=[task])
 
 
+def metric_lines(req: OrchestrateRequest) -> str:
+    """CHART METRICS as the planner and the writer see them (the list Java sends)."""
+    return "\n".join(
+        f"- {m.metric} ({m.label or m.metric}; {m.scope}): {', '.join(m.types)}"
+        for m in req.chart_metrics
+    ) or "(none - no charts)"
+
+
+def card_lines(req: OrchestrateRequest) -> str:
+    return "; ".join(f"[[{k}]] = {v}" for k, v in req.cards.items()) or "(none)"
+
+
+def checked_choices(plan: Plan, req: OrchestrateRequest) -> Plan:
+    """Guardrail on the plan: only charts Open Care offers, in a type that metric has, and only
+    the cards it offers."""
+    metrics = {m.metric: m for m in req.chart_metrics}
+    charts = []
+    for c in plan.charts:
+        m = metrics.get(c.metric)
+        if m is None:
+            continue
+        if m.types and c.type not in m.types:
+            c.type = m.types[0]
+        if c not in charts:
+            charts.append(c)
+    plan.charts = charts
+    kinds = {k.split(":")[0] for k in req.cards}
+    plan.cards = list(dict.fromkeys(c for c in plan.cards if c.strip("[] ").split(":")[0] in kinds))
+    return plan
+
+
 async def make_plan(req: OrchestrateRequest) -> Plan:
     settings = get_settings()
     values = {**base_values(req), "skills": catalog(req.tools),
-              "max_tasks": str(settings.buddy_orch_max_tasks)}
+              "max_tasks": str(settings.buddy_orch_max_tasks),
+              "chart_metrics": metric_lines(req), "cards": card_lines(req)}
     messages: list[BaseMessage] = [
         SystemMessage(content=fill(PLANNER_PROMPT, values)),
         *history(req),
@@ -114,7 +146,7 @@ async def make_plan(req: OrchestrateRequest) -> Plan:
     plan.tasks = tasks
     if not tasks and plan.scope not in ("chit_chat",):
         return fallback_plan(req)
-    return plan
+    return checked_choices(plan, req)
 
 
 # --- workers ------------------------------------------------------------------------------------
@@ -258,18 +290,18 @@ def writer_messages(
     gaps = [g for x in findings for g in x.gaps]
     general = "\n\n".join(x.general for x in findings if x.general) or "(none)"
     payload: dict[str, Any] = {"records": evidence, "facts_found": facts, "gaps": gaps}
-    metrics = "\n".join(
-        f"- {m.metric} ({m.label or m.metric}; {m.scope}): {', '.join(m.types)}"
-        for m in req.chart_metrics
-    ) or "(none - no charts)"
-    cards = "; ".join(f"[[{k}]] = {v}" for k, v in req.cards.items()) or "(none)"
+    charts = "; ".join(
+        f"{c.type} {c.metric}" + (f" for {c.resident}" if c.resident else "") for c in plan.charts
+    ) or "none"
     values = {
         **base_values(req),
         "understanding": plan.understanding,
         "scope": plan.scope,
         "outline": plan.answer_outline or "a short direct answer",
-        "chart_metrics": metrics,
-        "cards": cards,
+        "chart_metrics": metric_lines(req),
+        "cards": card_lines(req),
+        "planned_charts": charts,
+        "planned_cards": ", ".join(f"[[{c.strip('[] ')}]]" for c in plan.cards) or "none",
         "open_care_guide": prompt_files.load("open_care_guide.md"),
         "general": general,
         "evidence": json.dumps(payload, ensure_ascii=False, default=str),

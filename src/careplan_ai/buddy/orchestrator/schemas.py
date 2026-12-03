@@ -15,8 +15,9 @@ class ChartMetric(BaseModel):
     label: str = ""
     # line, area, bar, stacked_bar, pie, doughnut, scatter, heatmap - the ones that suit the data
     types: list[str] = Field(default_factory=list)
-    # resident (needs a resident id) or home (the whole home)
-    scope: Literal["resident", "home"] = "resident"
+    # resident (needs a resident id), home (the whole home) or result (a get_stats result's
+    # chart_id)
+    scope: Literal["resident", "home", "result"] = "resident"
 
 
 class OrchestrateRequest(BaseModel):
@@ -51,6 +52,15 @@ class Task(BaseModel):
     )
 
 
+class ChartChoice(BaseModel):
+    metric: str = Field(description="A metric from CHART METRICS")
+    type: str = Field(description="One of that metric's types")
+    resident: str | None = Field(
+        default=None,
+        description="The resident's name for a resident chart; none for the home or stats",
+    )
+
+
 class Plan(BaseModel):
     """How to answer the question."""
 
@@ -63,6 +73,16 @@ class Plan(BaseModel):
     tasks: list[Task] = Field(default_factory=list)
     answer_outline: str = Field(
         default="", description="The answer's shape: what goes first, sections, tables, charts"
+    )
+    charts: list[ChartChoice] = Field(
+        default_factory=list,
+        description="The charts that answer the question, from CHART METRICS; none when no "
+        "chart helps",
+    )
+    cards: list[str] = Field(
+        default_factory=list,
+        description="The CARDS that fit the question, by token (e.g. must:<id>); none when "
+        "none fit",
     )
 
 

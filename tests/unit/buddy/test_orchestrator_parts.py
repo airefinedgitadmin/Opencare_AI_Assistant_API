@@ -85,3 +85,58 @@ def test_statistics_skills_and_tools_and_javas_nested_argument_names(base_env: N
             "filters": {"user": "me", "from_date": "01/11/2026", "to_date": None, "item_name": ""}}
     assert _java_args(args) == {"measure": "count", "group_by": ["week"],
                                 "filters": {"user": "me", "from": "01/11/2026"}}
+
+
+def _metrics() -> list:
+    from careplan_ai.buddy.orchestrator.schemas import ChartMetric
+
+    return [
+        ChartMetric(metric="temp", label="Temperature", types=["line", "bar"], scope="resident"),
+        ChartMetric(metric="must_risk", label="MUST risk", types=["pie", "bar"], scope="home"),
+        ChartMetric(metric="stats", label="a get_stats result", types=["bar", "pie"],
+                    scope="result"),
+    ]
+
+
+CARDS = {"today": "home tasks", "today:<id>": "one resident's tasks", "must:<id>": "MUST",
+         "dev:summary": "my figures"}
+
+
+def test_charts_and_cards_must_be_offered_and_for_ids_the_agents_saw() -> None:
+    evidence = '{"resident_id": "81310", "chart_id": "st1"}'
+    answer = ("TPR.\n\n[[chart:line:temp:81310]]\n[[chart:pie:temp:81310]]\n"
+              "[[chart:line:temp:99999]]\n"
+              "[[chart:line:fluid:81310]]\n[[chart:pie:must_risk:home]]\n[[chart:bar:stats:st1]]\n"
+              "[[chart:bar:stats:st9]]\n[[must:81310]]\n[[must:55555]]\n[[today]]\n[[dev:summary]]\n"
+              "[[made:up]]\n[[howto:notes]]")
+    text, dropped = guardrails.check_tokens(answer, _metrics(), CARDS, evidence)
+    kept = [line for line in text.splitlines() if line.startswith("[[")]
+    assert kept == ["[[chart:line:temp:81310]]", "[[chart:line:temp:81310]]",
+                    "[[chart:pie:must_risk:home]]", "[[chart:bar:stats:st1]]", "[[must:81310]]",
+                    "[[today]]", "[[dev:summary]]", "[[howto:notes]]"]
+    assert dropped == ["chart:line:temp:99999", "chart:line:fluid:81310", "chart:bar:stats:st9",
+                       "must:55555", "made:up"]
+
+
+def test_the_resident_on_screen_is_a_known_id_and_an_untyped_chart_is_kept() -> None:
+    text, dropped = guardrails.check_tokens("[[chart:temp:81326]]", _metrics(), CARDS, "{}",
+                                            "81326")
+    assert text == "[[chart:temp:81326]]" and dropped == []
+
+
+def test_the_plan_keeps_only_offered_charts_in_a_type_they_have_and_offered_cards() -> None:
+    from careplan_ai.buddy.orchestrator.agents import checked_choices
+    from careplan_ai.buddy.orchestrator.schemas import ChartChoice, OrchestrateRequest, Plan
+
+    req = OrchestrateRequest.model_validate({
+        "request_id": "r1", "user": {"first_name": "Laura", "role": "Carer", "home": "Stobhill"},
+        "now": "03/12/2026 10:00", "question": "TPR and MUST for Ankit", "tool_url": "http://oc/tool",
+        "chart_metrics": [m.model_dump() for m in _metrics()], "cards": CARDS})
+    plan = Plan(understanding="x", scope="open_care", charts=[
+        ChartChoice(metric="temp", type="line", resident="Ankit"),
+        ChartChoice(metric="temp", type="scatter", resident="Ankit"),
+        ChartChoice(metric="fluid", type="bar", resident="Ankit")],
+        cards=["must:<id>", "[[today]]", "nothing"])
+    out = checked_choices(plan, req)
+    assert [(c.metric, c.type) for c in out.charts] == [("temp", "line")]
+    assert out.cards == ["must:<id>", "[[today]]"]

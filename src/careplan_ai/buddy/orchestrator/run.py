@@ -194,7 +194,14 @@ async def orchestrate(req: OrchestrateRequest, runner: ToolRunner) -> AsyncItera
     draft = "".join(full).strip()
     known = {label for e in evidence for label in labels(e)}
     general = "\n".join(f.general for f in findings if f.general)
-    sources_text = json.dumps(evidence, ensure_ascii=False, default=str) + req.question + general
+    evidence_text = json.dumps(evidence, ensure_ascii=False, default=str)
+    sources_text = evidence_text + req.question + general
+    on_screen = str(req.resident_on_screen.get("id")) if req.resident_on_screen else None
+
+    def tokens_checked(text: str) -> tuple[str, list[str]]:
+        return guardrails.check_tokens(text, req.chart_metrics, req.cards, evidence_text, on_screen)
+
+    draft, dropped_tokens = tokens_checked(draft)
     checked = guardrails.check_answer(draft, known, sources_text)
     repaired = False
     if checked.needs_repair:
@@ -206,7 +213,9 @@ async def orchestrate(req: OrchestrateRequest, runner: ToolRunner) -> AsyncItera
                 ),
                 timeout=settings.buddy_orch_write_seconds,
             )
-            again = guardrails.check_answer(_text(fixed), known, sources_text)
+            fixed_text, more = tokens_checked(_text(fixed))
+            dropped_tokens += more
+            again = guardrails.check_answer(fixed_text, known, sources_text)
             agents.add_usage(usage, fixed)
             checked, repaired = again, True
         except Exception as exc:  # noqa: BLE001 - keep the checked draft
@@ -219,7 +228,9 @@ async def orchestrate(req: OrchestrateRequest, runner: ToolRunner) -> AsyncItera
         "scope": plan.scope,
         "plan": [t.model_dump() for t in plan.tasks],
         "tools_called": getattr(runner, "calls", []),
+        "charts": [c.model_dump() for c in plan.charts],
         "guard": {"dropped_labels": checked.dropped_labels, "redacted": checked.redacted,
+                  "dropped_tokens": dropped_tokens,
                   "unsupported": checked.unsupported, "repaired": repaired},
         "model": get_settings().buddy_model_id,
         "input_tokens": usage.get("input_tokens", 0),

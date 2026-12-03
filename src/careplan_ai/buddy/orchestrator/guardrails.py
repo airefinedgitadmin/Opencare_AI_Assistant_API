@@ -6,11 +6,13 @@ On the answer (deterministic, no AI):
   addresses are replaced with "[not shown]";
 - numbers: every value in the answer (a decimal, a value with a unit, a number of 13 or more)
   must appear in the evidence, the question or the general information - anything else is
-  listed for the writer to correct (the repair pass), never shown unchecked.
+  listed for the writer to correct (the repair pass), never shown unchecked;
+- charts and cards: only those Open Care offers, for ids the agents really saw (check_tokens).
 """
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 _CITATION = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
 _TOKEN = re.compile(r"\[\[[^\]\n]*\]\]")
@@ -110,6 +112,69 @@ def _supported(value: str, haystack: str) -> bool:
     elif plain.isdigit() and len(plain) > 3:
         variants.add(f"{int(plain):,}")
     return any(re.search(rf"(?<![\d.]){re.escape(v)}(?![\d])", haystack) for v in variants if v)
+
+
+def _known_id(value: str, evidence_text: str, on_screen: str | None) -> bool:
+    """A resident id or chart id the agents really saw (in the evidence), or the one on screen."""
+    if on_screen and value == on_screen:
+        return True
+    found = re.search(rf"(?<![\w]){re.escape(value)}(?![\w])", evidence_text)
+    return bool(value) and found is not None
+
+
+def check_tokens(
+    markdown: str,
+    metrics: list[Any],
+    cards: dict[str, str],
+    evidence_text: str,
+    on_screen: str | None = None,
+) -> tuple[str, list[str]]:
+    """Guardrail on the charts and cards in an answer: a chart must be a metric Open Care offers,
+    in a type that metric has (else its first type), for an id the evidence holds (a resident,
+    "home" or a statistics result); a card must be one Open Care offers. Anything else is removed,
+    never guessed at. How-to cards are checked by Open Care against its guides."""
+    by_metric = {m.metric: m for m in metrics}
+    card_keys = [k.split(":") for k in cards]
+    dropped: list[str] = []
+
+    def chart(parts: list[str]) -> str | None:
+        if len(parts) == 3:
+            parts = [parts[0], "", parts[1], parts[2]]
+        if len(parts) != 4 or parts[2] not in by_metric:
+            return None
+        m = by_metric[parts[2]]
+        kind = parts[1] if not parts[1] or parts[1] in m.types or not m.types else m.types[0]
+        ident = parts[3]
+        ok = (m.scope == "home" and ident == "home") or _known_id(ident, evidence_text, on_screen)
+        if not ok:
+            return None
+        return ":".join(["chart", kind, parts[2], ident] if kind else ["chart", parts[2], ident])
+
+    def card(parts: list[str]) -> str | None:
+        for key in card_keys:
+            if len(key) != len(parts):
+                continue
+            if all(k == p or (k == "<id>" and p.isdigit()
+                              and _known_id(p, evidence_text, on_screen))
+                   for k, p in zip(key, parts, strict=True)):
+                return ":".join(parts)
+        return None
+
+    def keep(m: re.Match[str]) -> str:
+        inner = m.group(0)[2:-2].strip()
+        parts = inner.split(":")
+        if parts[0] == "howto":
+            return m.group(0)
+        fixed = chart(parts) if parts[0] == "chart" else card(parts)
+        if fixed is None:
+            dropped.append(inner)
+            return ""
+        return f"[[{fixed}]]"
+
+    text = _TOKEN.sub(keep, markdown)
+    if dropped:
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return text, dropped
 
 
 def check_answer(markdown: str, known_labels: set[str], sources_text: str) -> GuardResult:
