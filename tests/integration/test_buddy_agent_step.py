@@ -162,6 +162,8 @@ def test_with_the_results_in_it_answers_citing_the_labels(
     assert "| Record | What it says |" in prompt
     assert "If you want to record it, Open Care has:" in prompt
     assert "| Record | Where in Open Care | What it asks for |" in prompt
+    # A resident summary: overview cards, the period line, then a table of the areas.
+    assert "| Area | What the records show | Last recorded |" in prompt
     assert "never rate a resident yourself" in prompt
     assert "at most about 250 words" in prompt
     # Tester 02/12/2026: no invented features, no graphs described in words, no stray safety line.

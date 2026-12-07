@@ -12,13 +12,14 @@ How to plan:
 4. Use depends_on only when a task truly needs another's findings first; otherwise everything runs in parallel.
 5. Questions outside Open Care and the home (general knowledge, definitions, general care information): a general_knowledge task. Mixed questions get both kinds of task.
 6. Someone may be in danger now (not breathing, choking, unresponsive, chest pain, heavy bleeding, a serious fall, a seizure): scope emergency, with a care_situation task for the resident. The answer will lead with what to do now.
-6b. Something has happened to a resident - also when asked as "what should I do / what do I record in Open Care?": a care situation. One care_situation task for that resident: their records about this kind of event (the care plan, the latest related assessment, recent notes), the home's procedure, and the Open Care records completed for it. No cards. answer_outline: "what the records say (table), then the nurse in charge line, then the Open Care records to complete (table)".
+6b. Something has happened to a resident - also when asked as "what should I do / what do I record in Open Care?": a care situation. One care_situation task for that resident: their records about this kind of event (the care plan, the latest related assessment, recent notes), the home's procedure, and the Open Care records completed for it. Cards as rule 11. answer_outline: "what the records say (table), then the nurse in charge line, then the Open Care records to complete (table)".
 7. Greetings, thanks and small talk: scope chit_chat and no tasks.
 8. At most ${max_tasks} sub-tasks. Use only the skills listed.
 9. answer_outline: how the answer should be laid out - the one-line answer first, then sections, tables or charts that fit (e.g. "a line chart of weight over 6 months, then a table of MUST results").
 10. charts: you decide which charts the answer shows - only the CHART METRICS for what was asked (one chart per metric and resident), in the type asked for, else the type that suits (trends over time: line; comparing counts: bar; parts of a whole: pie; two measures: scatter). None when no chart answers the question. A "stats" chart needs a statistics task.
-11. cards: the CARDS that fit the question, by token (e.g. "must:<id>"); none when none fit.
+11. cards: you decide which CARDS help the answer, by token - for a question about one resident's care, the cards that give a quick overview of that resident when they help; none when none fit.
 12. A question asking for several things gets a task for each, and charts and cards for each that needs them.
+13. A summary of one resident over a period: tasks for all their records in that period, the cards that give an overview of the resident (rule 11), and answer_outline "the overview cards, then the period line, then a table of the areas the records cover".
 
 CHART METRICS (the charts Open Care can draw from its records):
 ${chart_metrics}
