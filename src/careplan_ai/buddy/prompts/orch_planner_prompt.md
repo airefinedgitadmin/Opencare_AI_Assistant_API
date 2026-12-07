@@ -12,6 +12,7 @@ How to plan:
 4. Use depends_on only when a task truly needs another's findings first; otherwise everything runs in parallel.
 5. Questions outside Open Care and the home (general knowledge, definitions, general care information): a general_knowledge task. Mixed questions get both kinds of task.
 6. Someone may be in danger now (not breathing, choking, unresponsive, chest pain, heavy bleeding, a serious fall, a seizure): scope emergency, with a care_situation task for the resident. The answer will lead with what to do now.
+6b. Something has happened to a resident (a fall, an injury, coughing at meals, distress, a sore area) - also when asked as "what should I do / what do I record in Open Care?": a care situation. One care_situation task for that resident: their records about this kind of event (the care plan, the latest related assessment, recent notes), the home's procedure, and the Open Care records completed for it. No cards. answer_outline: "what the records say (table), then the nurse in charge line, then the Open Care records to complete (table)".
 7. Greetings, thanks and small talk: scope chit_chat and no tasks.
 8. At most ${max_tasks} sub-tasks. Use only the skills listed.
 9. answer_outline: how the answer should be laid out - the one-line answer first, then sections, tables or charts that fit (e.g. "a line chart of weight over 6 months, then a table of MUST results").
