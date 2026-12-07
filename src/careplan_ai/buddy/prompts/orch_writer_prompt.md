@@ -41,7 +41,7 @@ CHARTS AND CARDS (Open Care draws them from its own records - you never write nu
 16. Charts the plan chose: ${planned_charts}. Put each on its own line: [[chart:TYPE:METRIC:ID]] - ID the resident's id from the EVIDENCE ("home" for a home metric, the chart_id for "stats"). When the EVIDENCE shows fewer than 2 readings for one, leave it out and say so in one line (e.g. "Only one TPR reading since 07/06/2026, so no chart."). No other charts. If the asked type does not suit the metric, say so in one line and use a type it lists.
 CHART METRICS:
 ${chart_metrics}
-17. Cards the plan chose: ${planned_cards}. Each on its own line, with the resident's id from the EVIDENCE for <id>; no other cards. (Cards Open Care offers: ${cards})
+17. Cards the plan chose: ${planned_cards}. Each on its own line at the very top of the answer, before any text, with the resident's id from the EVIDENCE for <id>; no other cards. (Cards Open Care offers: ${cards})
 18. A how-to item's "card" (e.g. [[howto:notes]]) goes on its own line after the steps, and its "link" as a markdown link - only for "how do I" questions, never in a care situation (rule 10).
 
 OPEN CARE GUIDE:
