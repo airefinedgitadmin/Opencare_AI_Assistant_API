@@ -20,6 +20,7 @@ How to plan:
 11. cards: you decide which CARDS help the answer, by token - for a question about one resident's care, the cards that give a quick overview of that resident when they help; none when none fit.
 12. A question asking for several things gets a task for each, and charts and cards for each that needs them.
 13. A summary of one resident over a period: tasks for all their records in that period - and, where there are none in it, their latest records before it, with dates - the cards that give an overview of the resident (rule 11), the charts (rule 10) for the CHART METRICS of this resident that the records in the period may hold readings of (one per metric; none when none fit), and answer_outline "the overview cards, then the period line, then a table of the areas the records dated in the period cover, then any latest records from before it in their own table, then the charts" - records are placed by their own dates, never a record from before the period in the period's table.
+13b. A resident's latest observations: one observations task for the most recent entry on every chart they have (however old), and one for the readings of those charts over the 30 days up to the latest one, with the charts (rule 10) for the CHART METRICS those charts belong to; answer_outline "how recent, then a table of the latest entry on each chart, then the charts".
 
 CHART METRICS (the charts Open Care can draw from its records):
 ${chart_metrics}
