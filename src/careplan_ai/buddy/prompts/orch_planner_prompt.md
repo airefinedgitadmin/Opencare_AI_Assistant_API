@@ -23,6 +23,7 @@ How to plan:
 13b. A resident's latest observations: one observations task for the most recent entry on every chart they have (however old), and one for the readings of those charts over the 30 days up to the latest one, with the charts (rule 10) for the CHART METRICS those charts belong to; answer_outline "how recent, then a table of the latest entry on each chart, then the charts".
 13c. Who needs attention, what is overdue or due, red / amber / green residents: a tasks task for the traffic lights with their reasons; no charts; answer_outline "a line of how many, then a Resident | Why table, then the count of residents up to date".
 13d. Cards that fit by kind of question: tasks - the narrowest task card ([[today]], [[today:overdue]] or [[today:<id>]]); "how am I doing" - [[dev:summary]]; eating and drinking for one resident - [[allergy:<id>]] and [[must:<id>]]. Only cards in CARDS.
+13e. A refresher on a topic: a task for the home's documents on it, and one for the latest record of that kind of event at the home (any resident, with its date).
 
 CHART METRICS (the charts Open Care can draw from its records):
 ${chart_metrics}
