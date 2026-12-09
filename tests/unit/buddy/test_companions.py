@@ -1,7 +1,7 @@
 """The boxes and charts an answer about one resident always shows when the evidence has them."""
 
 from careplan_ai.buddy.agent_schemas import ChartMetric
-from careplan_ai.buddy.companions import subject, with_companions
+from careplan_ai.buddy.companions import attention_rows, subject, with_companions
 
 CARDS = {
     "today": "tasks",
@@ -86,3 +86,50 @@ def test_only_cards_open_care_offers() -> None:
     answer = "Agnes has a medium MUST [S1] and a soft diet [S2]."
     out = with_companions(answer, METRICS, {"today": "tasks"}, EVIDENCE)
     assert out == answer
+
+
+# 09/12/2026: "Who needs my attention?" answered with Resident | Why tables and no dropdown card.
+ATTENTION_TABLES = (
+    "26 residents have items overdue or due now.\n\n"
+    "| Resident | Why |\n|---|---|\n"
+    "| Abhi Wagh | Overdue: Abbey Pain Scale, MUST |\n"
+    "| [Agnes McPhail](/resident/81362) | Overdue: Daily Note |\n\n"
+    "2 residents have items due now but not overdue:\n\n"
+    "| Resident | Why |\n|---|---|\n"
+    "| Fiona Robertson | Due: Positional Change Chart 18:00 |\n\n"
+    "| Resident | Why |\n|---|---|\n"
+    "| Yoda Starwars | Nothing due or overdue |"
+)
+
+
+def test_attention_tables_without_the_card_get_the_card() -> None:
+    assert attention_rows(ATTENTION_TABLES) == 3
+    out = with_companions(ATTENTION_TABLES, METRICS, CARDS, [])
+    assert out.endswith("\n\n[[attention]]")
+    assert out.startswith(ATTENTION_TABLES)
+
+
+def test_attention_card_is_not_added_twice_or_beside_another_card() -> None:
+    with_card = ATTENTION_TABLES + "\n\n[[attention]]"
+    assert with_companions(with_card, METRICS, CARDS, []) == with_card
+    with_today = ATTENTION_TABLES + "\n\n[[today:overdue]]"
+    assert with_companions(with_today, METRICS, CARDS, []) == with_today
+
+
+def test_attention_card_only_when_offered_and_for_several_residents() -> None:
+    offered = {k: v for k, v in CARDS.items() if k != "attention"}
+    assert with_companions(ATTENTION_TABLES, METRICS, offered, []) == ATTENTION_TABLES
+    # One resident's overdue items, or a table with no Overdue:/Due: cells: left as written.
+    one = "| Item | Why |\n|---|---|\n| Agnes McPhail | Overdue: MUST |"
+    assert "[[attention]]" not in with_companions(one, METRICS, CARDS, EVIDENCE)
+    plain = (
+        "| Record | What it says |\n|---|---|\n| MUST | Overdue review [S1] |\n| Diet | Soft [S2] |"
+    )
+    assert attention_rows(plain) == 0
+    # About one resident (named in the evidence): never the whole home's card.
+    agnes = (
+        "| Item | Why |\n|---|---|\n| MUST | Overdue: since 01/12 |\n| Falls | Due: today |\n"
+        "Agnes McPhail has 2 items."
+    )
+    assert "[[attention]]" not in with_companions(agnes, METRICS, CARDS, EVIDENCE)
+
