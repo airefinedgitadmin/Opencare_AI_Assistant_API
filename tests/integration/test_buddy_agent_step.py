@@ -415,3 +415,52 @@ def test_the_ai_chooses_the_charts_and_cards_and_the_guardrail_keeps_only_real_o
     assert "[[must:81362]]" in body["answer_markdown"]
     for gone in ("99999", "fluid", "made:up"):
         assert gone not in body["answer_markdown"]
+
+
+def test_a_call_already_made_is_not_made_again_so_the_step_answers(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 09/12/2026: "Who needs my attention?" read every resident's tasks four times.
+    planner = FakePlanner([{"name": "Notes", "args": {"resident": "Agnes McPhail"}}])
+    monkeypatch.setattr(agent, "invoke_with_tools", planner)
+    monkeypatch.setattr(
+        service, "get_buddy_model", lambda: FakeAnswerModel("The GP was told [S1].")
+    )
+    results = [
+        {
+            "id": "t0",
+            "name": "notes",
+            "args": {"resident": "Agnes McPhail"},
+            "result": {"ok": True, "items": [NOTE]},
+        }
+    ]
+    made = [{"name": "notes", "args": {"resident": "Agnes McPhail"}}]
+    with TestClient(create_app()) as client:
+        body = client.post(
+            "/buddy/agent/step",
+            headers=HEADERS,
+            json=_request(step=2, new_results=results, calls_made=made),
+        ).json()
+    assert body["action"] == "answer"
+    assert body["answer_markdown"] == "The GP was told [S1]."
+
+
+def test_the_same_tool_with_other_arguments_is_still_called(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planner = FakePlanner(
+        [
+            {"name": "Notes", "args": {"resident": "Agnes McPhail"}},
+            {"name": "Notes", "args": {"resident": "Agnes McPhail", "from_date": "01/11/2026"}},
+        ]
+    )
+    monkeypatch.setattr(agent, "invoke_with_tools", planner)
+    made = [{"name": "notes", "args": {"resident": "Agnes McPhail"}}]
+    with TestClient(create_app()) as client:
+        body = client.post(
+            "/buddy/agent/step", headers=HEADERS, json=_request(step=2, calls_made=made)
+        ).json()
+    assert body["action"] == "tools"
+    assert [c["args"] for c in body["calls"]] == [
+        {"resident": "Agnes McPhail", "from": "01/11/2026"}
+    ]

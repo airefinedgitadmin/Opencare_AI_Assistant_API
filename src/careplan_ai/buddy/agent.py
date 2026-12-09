@@ -281,6 +281,11 @@ def progress_line(calls: list[AgentCall]) -> str:
     return f"Reading {owner}{listed}" if words else ""
 
 
+def _call_key(name: Any, args: Any) -> str:
+    """A tool call as one comparable value: its name and arguments, key order ignored."""
+    return json.dumps([name, args or {}], sort_keys=True, ensure_ascii=False, default=str)
+
+
 async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> list[AgentCall]:
     """The tool calls for this step; none when the evidence is enough."""
     settings = get_settings()
@@ -298,6 +303,10 @@ async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> lis
     ]
     ai = await invoke_with_tools("reader", messages, [*offered, ReadyToAnswer])
     calls: list[AgentCall] = []
+    # Rule 7 of the plan prompt, kept in code: a call already made with the same arguments returns
+    # the same records, so it is never made again (09/12/2026: "Who needs my attention?" read every
+    # resident's tasks four times). With nothing new to read, the next step answers.
+    made = {_call_key(c.get("name"), c.get("args")) for c in request.calls_made}
     for i, tool_call in enumerate(ai.tool_calls):
         if tool_call["name"] == READY:
             continue
@@ -306,6 +315,10 @@ async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> lis
             continue
         raw = tool_call.get("args") or {}
         args = {ARG_NAMES.get(k, k): v for k, v in raw.items() if v is not None}
+        key = _call_key(name, args)
+        if key in made:
+            continue
+        made.add(key)
         call_id = tool_call.get("id") or f"c{request.step}-{i}"
         calls.append(AgentCall(id=call_id, name=name, args=args))
     return calls[: settings.buddy_agent_max_calls]
