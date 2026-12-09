@@ -22,7 +22,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from careplan_ai.agents.base.llm import invoke_structured, invoke_with_tools, model_for_role
-from careplan_ai.buddy import companions, prompt_files
+from careplan_ai.buddy import companions, prompt_files, self_check
 from careplan_ai.buddy.agent_schemas import (
     ARG_NAMES,
     READY,
@@ -405,6 +405,7 @@ async def step(request: AgentStepRequest) -> AgentStepResponse:
         )
         raise BuddyAiUnavailable(str(exc)) from exc
     text, _ = split_answer(_text(message))
+    text = await self_check.checked(text, request.request_id)
     text = checked_tokens(request, text, evidence)
     tokens_in, tokens_out = _usage(message)
     logger.info(
@@ -517,6 +518,7 @@ async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
         yield sse("error", AI_UNAVAILABLE)
         return
     text, _ = split_answer("".join(full))
+    text = await self_check.checked(text, request.request_id)
     text = checked_tokens(request, text, evidence)
     done = AgentStepResponse(
         action="answer",
