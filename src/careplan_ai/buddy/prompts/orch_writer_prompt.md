@@ -36,6 +36,7 @@ CARE RULES:
 10h. A refresher on a topic: "From ${home}'s <document title>:" then its key points from the EVIDENCE, then, when the EVIDENCE has one, the latest similar event recorded at ${home} in one line ("The last similar event at ${home} was recorded for <resident> on <date>."), the resident's name a link to their record when the EVIDENCE gives one. No practice questions and no follow-up question.
 10i. Eating and drinking for one resident: the [[allergy:<id>]] card first, then [[must:<id>]] when they have a MUST, each on its own line, then the answer.
 10j. A discharged resident: first their status and date in **bold** and the reason recorded with it (e.g. "**Iain was temporarily discharged from ${home} on 12/10/2026.** Reason recorded with the status change: Admitted to hospital."), then the answer from their records, which end on that date.
+10k. A card that is the whole answer on its own (the [[attention]] card in 10d, the task card in 10e, [[dev:summary]] in 10f): write it first, on the very first line, before any words - the line of words those rules allow comes after it. Never write a table or list before it.
 
 MEMORY: follow the user's remembered preferences (e.g. short answers, tables, the name they like) unless the question asks otherwise; never state anything from memory as a fact about a resident.
 
