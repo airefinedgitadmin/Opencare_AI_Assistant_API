@@ -74,6 +74,16 @@ def catalog(offered_tools: list[str]) -> str:
     return "\n".join(lines)
 
 
+def guidance(offered_tools: list[str]) -> str:
+    """What to look up for each kind of question - every usable skill with how to go about it, for
+    a planner that calls the tools itself (the single agent). Same files as the orchestrator's."""
+    blocks = []
+    for s in usable(offered_tools).values():
+        tools = ", ".join(tools_for(s, offered_tools)) or "no tools"
+        blocks.append(f"### {s.name} - {s.description}\nTools: {tools}\n{s.instructions}")
+    return "\n\n".join(blocks)
+
+
 def usable(offered_tools: list[str]) -> dict[str, Skill]:
     offered = set(offered_tools)
     return {

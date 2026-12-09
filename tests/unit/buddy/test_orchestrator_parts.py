@@ -19,6 +19,17 @@ def test_every_shipped_skill_loads_with_real_tools(base_env: None) -> None:
     assert skills["general_knowledge"].tools == ()
 
 
+def test_the_single_agent_gets_each_skills_lookup_guidance(base_env: None) -> None:
+    # Prototype check 09/12/2026: for a fall the agent only called how_to - it never saw the
+    # care_situation skill's "look up the care plan, assessment and notes".
+    from careplan_ai.buddy.orchestrator.skills import guidance
+    text = guidance(["find_residents", "assessments", "care_plans", "notes", "how_to"])
+    assert "### care_situation - " in text
+    assert "the latest related assessment" in text
+    assert "Tools: find_residents, assessments, care_plans, notes, how_to" in text
+    assert "### my_development" not in text
+
+
 def test_the_planner_only_sees_skills_whose_tools_are_offered(base_env: None) -> None:
     offered = ["find_residents", "chart_entries", "chart_summary"]
     names = set(usable(offered))

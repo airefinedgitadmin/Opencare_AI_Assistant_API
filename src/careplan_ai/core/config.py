@@ -213,6 +213,13 @@ class Settings(BaseSettings):
     buddy_agent_item_chars: int = Field(default=800, ge=100)
     # Tool calls the planner may ask for in one step (Java caps it too).
     buddy_agent_max_calls: int = Field(default=6, ge=1)
+    # An answer about one resident gets the boxes and charts its own words and the evidence call for
+    # (buddy/companions.py); false = only the ones the AI wrote.
+    buddy_agent_companions: bool = True
+    # A last look at the answer's layout, only when it has a fault (buddy/self_check.py); the
+    # draft is kept when the fix fails, is late or changes any fact. false = never.
+    buddy_agent_self_check: bool = True
+    buddy_agent_self_check_seconds: float = 15.0
     # --- orchestrated Buddy (/buddy/orchestrate/stream): this service plans, runs the agents
     # and calls Open Care's tools with the user's own token, so Open Care checks every permission.
     # Sub-tasks the planner may make for one question, and how many run at once.

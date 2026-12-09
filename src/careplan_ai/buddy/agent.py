@@ -22,7 +22,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from careplan_ai.agents.base.llm import invoke_structured, invoke_with_tools, model_for_role
-from careplan_ai.buddy import prompt_files
+from careplan_ai.buddy import companions, prompt_files, self_check
 from careplan_ai.buddy.agent_schemas import (
     ARG_NAMES,
     READY,
@@ -34,7 +34,7 @@ from careplan_ai.buddy.agent_schemas import (
     ReadyToAnswer,
     Relevant,
 )
-from careplan_ai.buddy.orchestrator import guardrails
+from careplan_ai.buddy.orchestrator import guardrails, skills
 from careplan_ai.buddy.prompt import recent_history, split_answer
 from careplan_ai.buddy.service import BuddyAiUnavailable, _invoke, _text
 from careplan_ai.buddy.streaming import AI_UNAVAILABLE, gated_tokens, sse
@@ -289,6 +289,7 @@ async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> lis
         **_base_values(request),
         "calls_made": _json(request.calls_made),
         "evidence": _json(evidence),
+        "skills": skills.guidance(request.tools or list(TOOLS)),
     }
     messages: list[BaseMessage] = [
         SystemMessage(content=_fill(PLAN_PROMPT, values)),
@@ -325,7 +326,14 @@ def card_lines(cards: dict[str, str]) -> str:
 
 
 def checked_tokens(request: AgentStepRequest, text: str, evidence: list[dict[str, Any]]) -> str:
-    """Guardrail: only charts and cards Open Care offers, for ids the tools really returned."""
+    """Guardrail: only charts and cards Open Care offers, for ids the tools really returned - after
+    the boxes and charts an answer about one resident always shows when the evidence has them."""
+    if get_settings().buddy_agent_companions:
+        try:
+            text = companions.with_companions(text, request.chart_metrics, request.cards, evidence)
+        except Exception as exc:  # never lose the answer over an extra box
+            logger.warning("buddy_agent_companions_failed", request_id=request.request_id,
+                           error_type=type(exc).__name__)
     checked, dropped = guardrails.check_tokens(text, request.chart_metrics, request.cards,
                                                _json(evidence))
     if dropped:
@@ -397,6 +405,7 @@ async def step(request: AgentStepRequest) -> AgentStepResponse:
         )
         raise BuddyAiUnavailable(str(exc)) from exc
     text, _ = split_answer(_text(message))
+    text = await self_check.checked(text, request.request_id)
     text = checked_tokens(request, text, evidence)
     tokens_in, tokens_out = _usage(message)
     logger.info(
@@ -509,6 +518,7 @@ async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
         yield sse("error", AI_UNAVAILABLE)
         return
     text, _ = split_answer("".join(full))
+    text = await self_check.checked(text, request.request_id)
     text = checked_tokens(request, text, evidence)
     done = AgentStepResponse(
         action="answer",
