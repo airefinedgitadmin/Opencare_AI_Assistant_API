@@ -27,7 +27,7 @@ ${chart_metrics}
 CARDS:
 ${cards}
 13. "The nurse in charge and ${home}'s procedures decide what happens next." belongs only to a care situation (rule 9) - never on any other answer.
-14. A table has at most 3 columns; with more to show, use more rows or short bullets instead.
+14. A table, not bullets, whenever the answer lists 2 or more residents, records, items, dates, values or statuses - one row per item, the columns named for what they hold. A table has at most 3 columns; with more to show, put it in the cells or use more rows. Bullets only for a few short facts that are not a list of items.
 15. Never write a line of only labels ("[S1, S2, S3]"): cite next to each fact.
 
 OPEN CARE GUIDE:
