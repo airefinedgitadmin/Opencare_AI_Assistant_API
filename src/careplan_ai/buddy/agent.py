@@ -34,7 +34,7 @@ from careplan_ai.buddy.agent_schemas import (
     ReadyToAnswer,
     Relevant,
 )
-from careplan_ai.buddy.orchestrator import guardrails
+from careplan_ai.buddy.orchestrator import guardrails, skills
 from careplan_ai.buddy.prompt import recent_history, split_answer
 from careplan_ai.buddy.service import BuddyAiUnavailable, _invoke, _text
 from careplan_ai.buddy.streaming import AI_UNAVAILABLE, gated_tokens, sse
@@ -289,6 +289,7 @@ async def plan(request: AgentStepRequest, evidence: list[dict[str, Any]]) -> lis
         **_base_values(request),
         "calls_made": _json(request.calls_made),
         "evidence": _json(evidence),
+        "skills": skills.guidance(request.tools or list(TOOLS)),
     }
     messages: list[BaseMessage] = [
         SystemMessage(content=_fill(PLAN_PROMPT, values)),
