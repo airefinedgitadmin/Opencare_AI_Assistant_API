@@ -22,7 +22,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from careplan_ai.agents.base.llm import invoke_structured, invoke_with_tools, model_for_role
-from careplan_ai.buddy import prompt_files
+from careplan_ai.buddy import companions, prompt_files
 from careplan_ai.buddy.agent_schemas import (
     ARG_NAMES,
     READY,
@@ -326,7 +326,14 @@ def card_lines(cards: dict[str, str]) -> str:
 
 
 def checked_tokens(request: AgentStepRequest, text: str, evidence: list[dict[str, Any]]) -> str:
-    """Guardrail: only charts and cards Open Care offers, for ids the tools really returned."""
+    """Guardrail: only charts and cards Open Care offers, for ids the tools really returned - after
+    the boxes and charts an answer about one resident always shows when the evidence has them."""
+    if get_settings().buddy_agent_companions:
+        try:
+            text = companions.with_companions(text, request.chart_metrics, request.cards, evidence)
+        except Exception as exc:  # never lose the answer over an extra box
+            logger.warning("buddy_agent_companions_failed", request_id=request.request_id,
+                           error_type=type(exc).__name__)
     checked, dropped = guardrails.check_tokens(text, request.chart_metrics, request.cards,
                                                _json(evidence))
     if dropped:

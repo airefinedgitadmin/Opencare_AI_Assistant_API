@@ -213,6 +213,9 @@ class Settings(BaseSettings):
     buddy_agent_item_chars: int = Field(default=800, ge=100)
     # Tool calls the planner may ask for in one step (Java caps it too).
     buddy_agent_max_calls: int = Field(default=6, ge=1)
+    # An answer about one resident gets the boxes and charts its own words and the evidence call for
+    # (buddy/companions.py); false = only the ones the AI wrote.
+    buddy_agent_companions: bool = True
     # --- orchestrated Buddy (/buddy/orchestrate/stream): this service plans, runs the agents
     # and calls Open Care's tools with the user's own token, so Open Care checks every permission.
     # Sub-tasks the planner may make for one question, and how many run at once.
