@@ -1,7 +1,7 @@
 """The boxes and charts an answer about one resident always shows when the evidence has them."""
 
 from careplan_ai.buddy.agent_schemas import ChartMetric
-from careplan_ai.buddy.companions import attention_rows, subject, with_companions
+from careplan_ai.buddy.companions import attention_rows, needing_attention, subject, with_companions
 
 CARDS = {
     "today": "tasks",
@@ -132,4 +132,41 @@ def test_attention_card_only_when_offered_and_for_several_residents() -> None:
         "Agnes McPhail has 2 items."
     )
     assert "[[attention]]" not in with_companions(agnes, METRICS, CARDS, EVIDENCE)
+
+
+def _lights(red: int, amber: int = 0, green: int = 0) -> list[dict[str, object]]:
+    out: list[dict[str, object]] = []
+    for i in range(red + amber + green):
+        light = "Red" if i < red else "Amber" if i < red + amber else "Green"
+        out.append(
+            {"ref": f"S{i + 1}", "name": f"Resident {i}", "traffic_light": light, "why": ["x"]}
+        )
+    return out
+
+
+def test_attention_card_when_the_table_covers_most_red_and_amber_residents() -> None:
+    lights = _lights(red=3, amber=1, green=5)
+    assert needing_attention(lights) == 4
+    # The table has 3 of the 4 residents needing attention: the Needs attention answer.
+    out = with_companions(ATTENTION_TABLES, METRICS, CARDS, lights)
+    assert out.endswith("[[attention]]")
+
+
+def test_a_narrower_list_of_residents_stays_as_the_ai_wrote_it() -> None:
+    # "Which residents have an overdue MUST?" - 3 of the 20 residents needing attention.
+    must = (
+        "| Resident | Why |\n|---|---|\n| Abhi Wagh | Overdue: MUST |\n"
+        "| Bruce Lee | Overdue: MUST |\n| Jaya Smith | Overdue: MUST |"
+    )
+    assert with_companions(must, METRICS, CARDS, _lights(red=18, amber=2)) == must
+
+
+def test_read_down_facts_count_when_they_name_the_resident() -> None:
+    facts = [
+        {"refs": ["S1"], "fact": "Red: MUST overdue", "name": "Abhi Wagh"},
+        {"refs": ["S2"], "fact": "Due now: Fluid Chart", "resident": "Fiona Robertson"},
+        {"refs": ["S3"], "fact": "Nothing outstanding", "name": "Yoda Starwars"},
+        {"refs": ["S4", "S5"], "fact": "2 residents overdue"},
+    ]
+    assert needing_attention(facts) == 2
 

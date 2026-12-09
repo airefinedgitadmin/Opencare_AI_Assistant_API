@@ -16,8 +16,10 @@ Who needs attention (09/12/2026): the AI sometimes wrote rule 9d's Resident | Wh
 second one for green residents - without the [[attention]] card, so the chat showed tables with no
 dropdowns. When the answer has that table (2 or more residents, each with a cell starting "Overdue:"
 or "Due:"), is about no single resident and has no card of its own, [[attention]] is added; the chat
-then shows the card alone. Open Care drops the card when it has no attention data, and the AI's
-table stays - nothing goes missing.
+then shows the card alone. When the evidence names the red and amber residents, the table must
+cover at least half of them: a narrower list ("which residents have an overdue MUST?") is the
+AI's own answer and stays as written. Open Care drops the card when it has no attention data,
+and the AI's table stays - nothing goes missing.
 
 Only cards and metrics Open Care offers; Open Care still draws each from its own records and drops
 any it can't (fewer than 2 points, no MUST), so nothing is shown that the records don't hold.
@@ -48,6 +50,22 @@ def attention_rows(text: str) -> int:
         if len(cells) >= 2 and cells[0] and any(_WHY_CELL.match(c) for c in cells[1:]):
             firsts.add(cells[0].lower())
     return len(firsts)
+
+
+_NEEDS = re.compile(r"\b(overdue|due|red|amber)\b", re.IGNORECASE)
+
+
+def needing_attention(evidence: list[dict[str, Any]]) -> int:
+    """How many different residents the evidence shows as red or amber (overdue or due)."""
+    names: set[str] = set()
+    for item in evidence:
+        name = item.get("name") or item.get("resident")
+        if not name:
+            continue
+        light = str(item.get("traffic_light", "")).lower()
+        if light in ("red", "amber") or (not light and _NEEDS.search(str(item.get("fact", "")))):
+            names.add(str(name).lower())
+    return len(names)
 
 
 def _text_of(item: dict[str, Any]) -> str:
@@ -96,6 +114,7 @@ def with_companions(
         "attention" in cards
         and not kinds & set(_SEVERAL)
         and attention_rows(text) >= 2
+        and attention_rows(text) * 2 >= needing_attention(evidence)
         and subject(text, evidence) is None
     ):
         return text.rstrip() + "\n\n[[attention]]"
