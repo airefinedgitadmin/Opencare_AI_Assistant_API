@@ -17,6 +17,7 @@ from typing import Any
 _CITATION = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
 _TOKEN = re.compile(r"\[\[[^\]\n]*\]\]")
 _LINK = re.compile(r"\]\([^)]*\)")
+_MD_LINK = re.compile(r"(?<!!)\[([^\]\n]+)\]\(([^)\s]*)\)")
 _DATE = re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{4}-\d{2}-\d{2}\b")
 _TIME = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 _LIST_MARKER = re.compile(r"(?m)^\s*\d+[.)]\s")
@@ -171,7 +172,17 @@ def check_tokens(
             return ""
         return f"[[{fixed}]]"
 
+    def link(m: re.Match[str]) -> str:
+        # A link is kept only when its address came from the evidence (a resident's record, a
+        # reason's screen, a how-to screen); anything else is shown as its text, never followed.
+        label, url = m.group(1), m.group(2).strip()
+        if url and url in evidence_text:
+            return m.group(0)
+        dropped.append(f"link:{url}")
+        return label
+
     text = _TOKEN.sub(keep, markdown)
+    text = _MD_LINK.sub(link, text)
     if dropped:
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return text, dropped

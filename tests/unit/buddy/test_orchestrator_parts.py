@@ -118,6 +118,20 @@ def test_charts_and_cards_must_be_offered_and_for_ids_the_agents_saw() -> None:
                        "must:55555", "made:up"]
 
 
+def test_links_are_kept_only_when_the_evidence_gave_them() -> None:
+    record = "/service-user/profile?id=12&fullName=Mr%20Douglas%20Ferguson"
+    fluid = "/service-user/observations/fluid-chart?id=12&fullName=Mr%20Douglas%20Ferguson"
+    evidence = f'{{"name": "Mr Douglas Ferguson", "link": "{record}", "why_links": ["{fluid}"]}}'
+    answer = (f"| Resident | Why |\n|---|---|\n| [Douglas Ferguson]({record}) | "
+              f"Overdue: [Fluid Chart]({fluid}); [TPR](/service-user/observations/tpr?id=12) |"
+              "\n\nSee [the guide](https://example.com/x). [S1]")
+    text, dropped = guardrails.check_tokens(answer, _metrics(), CARDS, evidence)
+    assert f"[Douglas Ferguson]({record})" in text
+    assert f"[Fluid Chart]({fluid})" in text
+    assert "; TPR |" in text and "See the guide." in text and "[S1]" in text
+    assert dropped == ["link:/service-user/observations/tpr?id=12", "link:https://example.com/x"]
+
+
 def test_the_resident_on_screen_is_a_known_id_and_an_untyped_chart_is_kept() -> None:
     text, dropped = guardrails.check_tokens("[[chart:temp:81326]]", _metrics(), CARDS, "{}",
                                             "81326")
