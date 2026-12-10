@@ -14,3 +14,5 @@ tools: get_stats, my_development
 - Keep tracked_from and timing_note: on_time and overdue only cover records saved since then.
 - If Open Care answers "You can only see your own figures.", report exactly that.
 - Keep the chart_id of each result: the answer can draw it.
+- The whole team's figures, or one staff member's, for a manager: the staff_statistics skill and
+  its cards ([[team]], [[dev:staff:<user_id>]]).

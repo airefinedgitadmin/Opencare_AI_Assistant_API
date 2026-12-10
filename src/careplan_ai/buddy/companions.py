@@ -31,7 +31,7 @@ from typing import Any
 
 _TOKEN = re.compile(r"\[\[([^\]\n]+)\]\]")
 _TITLES = {"mr", "mrs", "ms", "miss", "dr", "mx"}
-_SEVERAL = ("today", "attention", "howto", "dev")
+_SEVERAL = ("today", "attention", "howto", "dev", "team")
 _MUST_WORDS = re.compile(r"\bMUST\b|malnutrition|\bweight\b", re.IGNORECASE)
 _DIET_WORDS = re.compile(r"allerg|\bdiet\b", re.IGNORECASE)
 
