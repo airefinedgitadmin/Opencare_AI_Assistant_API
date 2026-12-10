@@ -6,6 +6,8 @@ The prompt wording lives in files, not in code, so it can be changed without a r
                         placeholders filled from each /buddy/chat request
     open_care_guide.md  how the app works (tabs, charts, click paths), kept with each
                         Open Care release; filled into ${open_care_guide}
+    handover_draft_prompt.md / handover_improve_prompt.md
+                        AI assisted handover notes (OPENCARE-137, buddy/handover.py)
 
 They ship in the package's prompts/ folder; CAREPLAN_AI_BUDDY_PROMPT_DIR points the service
 at another folder holding the same file names.

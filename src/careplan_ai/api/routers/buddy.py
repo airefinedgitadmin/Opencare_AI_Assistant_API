@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile,
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from careplan_ai.api.dependencies import require_api_key
-from careplan_ai.buddy import agent, kb, streaming
+from careplan_ai.buddy import agent, handover, kb, streaming
 from careplan_ai.buddy.agent_schemas import AgentStepRequest, AgentStepResponse
 from careplan_ai.buddy.kb import KbIndexResult
 from careplan_ai.buddy.orchestrator import memory, run
@@ -160,3 +160,42 @@ async def buddy_kb_index(
         )
     except kb.KbIndexFailed:
         return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content=AI_UNAVAILABLE)
+
+
+@router.post(
+    "/handover/draft",
+    response_model=handover.DraftResponse,
+    responses={503: {"description": "The model failed or took too long"}},
+)
+@limiter.limit(generation_limit_value)
+async def buddy_handover_draft(
+    request: Request,
+    payload: handover.DraftRequest,
+    _: None = Depends(require_api_key),
+) -> handover.DraftResponse | JSONResponse:
+    """OPENCARE-137: a handover note drafted from one resident's records for one shift - every line
+    citing its records, checked here. Nothing is saved; a named person reviews and adds it."""
+    try:
+        return await handover.draft(payload)
+    except handover.HandoverAiUnavailable:
+        # Java: "Open Care Buddy is not available right now. You can write the note yourself."
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=AI_UNAVAILABLE)
+
+
+@router.post(
+    "/handover/improve",
+    response_model=handover.ImproveResponse,
+    responses={503: {"description": "The model failed or took too long"}},
+)
+@limiter.limit(generation_limit_value)
+async def buddy_handover_improve(
+    request: Request,
+    payload: handover.ImproveRequest,
+    _: None = Depends(require_api_key),
+) -> handover.ImproveResponse | JSONResponse:
+    """OPENCARE-137: a handover note's wording tidied - same lines, same order, same facts; a line
+    whose numbers, times or dates would change comes back as it was."""
+    try:
+        return await handover.improve(payload)
+    except handover.HandoverAiUnavailable:
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=AI_UNAVAILABLE)
