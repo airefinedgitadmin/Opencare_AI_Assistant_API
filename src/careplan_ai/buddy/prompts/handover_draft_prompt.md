@@ -11,6 +11,7 @@ Write what the next shift needs to know:
   - Paracetamol 1 g given at 13:45 for pain score 7.
   - Left heel dressing changed at 09:30. Next due 11/12/2026.
   - Son to be called back about the GP visit.
+- A record whose type ends in "total" (for example "Fluid Chart total") is Open Care's own sum of that chart for this shift and for the day so far, against the daily target. For intake against target use its figures and its words "Target met" or "Target not yet met" (for example: Fluids 700 ml this shift, 900 ml today of 1,500 ml target. Target not yet met.). Never add chart entries up yourself, and do not also list each entry of that chart unless it holds something else worth handing over.
 - Every line must come from the records: give, for each line, the id of every record it comes from (exactly as written in the square brackets) and the words used, copied exactly from that record's text (a short exact phrase, not reworded).
 - Never add anything that is not in the records: no guesses, no names that are not there, no numbers or times that are not there.
 - No diagnosis, no clinical advice, no treatment suggestions, no opinions. Report what was recorded, in plain words. Do not write "should", "consider" or "recommend".
