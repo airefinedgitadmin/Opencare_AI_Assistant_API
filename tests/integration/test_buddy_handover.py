@@ -1,12 +1,14 @@
 """AI assisted handover notes (OPENCARE-137): /buddy/handover/draft and /improve with the model
 faked - the contract with Java and the deterministic guardrails."""
 
+import asyncio
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import BaseMessage
 
+from careplan_ai.agents.base.llm import get_agent_model
 from careplan_ai.api.app import create_app
 from careplan_ai.buddy import handover
 from careplan_ai.buddy.handover import (
@@ -47,10 +49,14 @@ def _draft_request(**kw: Any) -> dict[str, Any]:
     return data
 
 
-def _fake(monkeypatch: pytest.MonkeyPatch, result: Any, sent: list | None = None) -> None:
-    async def structured(role: str, schema: type, messages: list[BaseMessage]) -> Any:
+def _fake(monkeypatch: pytest.MonkeyPatch, result: Any, sent: list | None = None,
+          timeouts: list | None = None) -> None:
+    async def structured(role: str, schema: type, messages: list[BaseMessage],
+                         *, timeout: float | None = None) -> Any:
         if sent is not None:
             sent.append((role, schema, messages))
+        if timeouts is not None:
+            timeouts.append(timeout)
         if isinstance(result, Exception):
             raise result
         return result
@@ -177,6 +183,50 @@ def test_a_failing_model_is_503_ai_unavailable(
     for response in (draft, improve):
         assert response.status_code == 503
         assert response.json() == {"error": "ai_unavailable"}
+
+
+def test_handover_has_its_own_longer_time_limits(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A draft often takes 30-50 s: each try gets handover's own limit (80 s by default), not the
+    shared 30 s per try, so a slow draft is not cut off and started again."""
+    timeouts: list = []
+    _fake(monkeypatch, ModelDraft(lines=[]), timeouts=timeouts)
+    _post("/buddy/handover/draft", _draft_request())
+    _post("/buddy/handover/improve",
+          {"request_id": "x", "lines": [{"text": "GP came", "source_ids": ["note:1"]}]})
+    assert timeouts == [80.0, 80.0]
+
+    monkeypatch.setenv("CAREPLAN_AI_HANDOVER_LLM_TIMEOUT_SECONDS", "55")
+    handover.get_settings.cache_clear()
+    timeouts.clear()
+    _post("/buddy/handover/draft", _draft_request())
+    assert timeouts == [55.0]
+
+
+def test_a_draft_over_the_handover_time_limit_is_503_ai_unavailable(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(5)
+        return ModelDraft(lines=[])
+
+    monkeypatch.setattr(handover, "invoke_structured", slow)
+    monkeypatch.setenv("CAREPLAN_AI_HANDOVER_TIMEOUT_SECONDS", "0.05")
+    handover.get_settings.cache_clear()
+    response = _post("/buddy/handover/draft", _draft_request())
+    assert response.status_code == 503
+    assert response.json() == {"error": "ai_unavailable"}
+
+
+def test_the_shared_model_keeps_its_own_timeout(base_env: None) -> None:
+    """Care plan and Buddy chat still get llm_request_timeout_seconds; only a caller that asks
+    for a different timeout (handover) gets one."""
+    shared = get_agent_model("primary")
+    longer = get_agent_model("primary", 80.0)
+    assert shared.request_timeout == 30.0
+    assert longer.request_timeout == 80.0
+    assert get_agent_model("primary") is shared
 
 
 def test_improve_changes_wording_only_and_keeps_count_order_and_sources(

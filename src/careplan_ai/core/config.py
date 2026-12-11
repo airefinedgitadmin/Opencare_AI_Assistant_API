@@ -195,6 +195,14 @@ class Settings(BaseSettings):
     # while the time budget above allows. Buddy only - the care plan has its own retry settings.
     buddy_rate_limit_retries: int = Field(default=1, ge=0, le=3)
     buddy_rate_limit_max_wait_seconds: float = Field(default=5.0, gt=0)
+    # --- Handover notes (OPENCARE-137): /buddy/handover/draft and /improve ---
+    # One structured call writes every line with its quotes, so it takes longer than a chat
+    # answer (often 30-50 s). Handover's own limits, so a slow draft is not cut at the shared
+    # 30 s per try (llm_request_timeout_seconds) and tried again from the start.
+    # The whole call, retries included; over it the caller gets ai_unavailable.
+    handover_timeout_seconds: float = Field(default=90.0, gt=0)
+    # One model try.
+    handover_llm_timeout_seconds: float = Field(default=80.0, gt=0)
     # Turns of the current chat sent with each question, and sources kept from an answer.
     buddy_history_turns: int = Field(default=6, ge=0)
     buddy_max_sources: int = Field(default=5, ge=1)

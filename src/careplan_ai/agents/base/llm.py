@@ -52,7 +52,9 @@ def has_fallback_model() -> bool:
 
 
 @lru_cache
-def get_agent_model(role: ModelRole) -> AzureChatOpenAI:
+def get_agent_model(role: ModelRole, timeout: float | None = None) -> AzureChatOpenAI:
+    """The role's model. `timeout` (seconds per try) overrides llm_request_timeout_seconds for a
+    caller that needs longer, e.g. handover notes; unset = the shared setting, as before."""
     settings = get_settings()
     deployment, model_id = model_for_role(role)
     spec = get_model_spec(model_id)
@@ -73,7 +75,7 @@ def get_agent_model(role: ModelRole) -> AzureChatOpenAI:
         api_version=settings.azure_openai_api_version,
         # Lets langchain apply model-specific rules (e.g. GPT-5 temperature).
         model=model_id,
-        timeout=settings.llm_request_timeout_seconds,
+        timeout=settings.llm_request_timeout_seconds if timeout is None else timeout,
         max_retries=0,  # retries are handled in invoke_structured, with backoff
         **kwargs,
     )
@@ -146,9 +148,13 @@ async def invoke_with_tools(
     return result
 
 
-async def invoke_structured(role: ModelRole, schema: type[T], messages: list[BaseMessage]) -> T:
+async def invoke_structured(
+    role: ModelRole, schema: type[T], messages: list[BaseMessage], *, timeout: float | None = None
+) -> T:
+    """`timeout`: seconds per model try for this call only; unset = llm_request_timeout_seconds."""
     deployment, model_id = model_for_role(role)
-    structured = get_agent_model(role).with_structured_output(schema, include_raw=True)
+    model = get_agent_model(role) if timeout is None else get_agent_model(role, timeout)
+    structured = model.with_structured_output(schema, include_raw=True)
     try:
         result: dict[str, object] = await _retryer()(structured.ainvoke, messages)
     except openai.NotFoundError as exc:
