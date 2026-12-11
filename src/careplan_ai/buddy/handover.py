@@ -258,9 +258,12 @@ def _improve_messages(req: ImproveRequest) -> list[BaseMessage]:
 
 async def _call(schema: type[T], messages: list[BaseMessage]) -> T:
     try:
+        settings = get_settings()
         return await asyncio.wait_for(
-            invoke_structured("primary", schema, messages),
-            timeout=get_settings().buddy_timeout_seconds,
+            invoke_structured(
+                "primary", schema, messages, timeout=settings.handover_llm_timeout_seconds
+            ),
+            timeout=settings.handover_timeout_seconds,
         )
     except Exception as exc:  # noqa: BLE001 - any failure: staff write the note themselves
         logger.warning("handover_ai_failed", error=type(exc).__name__)
