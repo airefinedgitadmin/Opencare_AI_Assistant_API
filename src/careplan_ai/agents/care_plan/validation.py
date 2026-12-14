@@ -849,11 +849,20 @@ def validate_draft(
     # --- 1. risks: only real assessment answers ---
     risks: list[RiskFlag] = []
     risk_seen: set[str] = set()
+    # OPENCARE-118 (retest 30/11): when the assessment's own rules flag any answer, the flagged
+    # risks are exactly those answers - the same count on every run for the same assessment. A
+    # need the model sees in another answer can still lead to an action; it just isn't counted
+    # as a flagged risk. With nothing flagged by the rules, the model's list is used as before.
+    rules_flag = any(item.risk_flagged and item.source_type == SourceType.ASSESSMENT
+                     for item in evidence)
     for risk in draft.risks:
         rule = by_id[risk.evidence_id].risk_rule if risk.evidence_id in by_id else None
         if rule in ("no_risk", "info"):
             # OPENCARE-118: the question's rule says this answer is not a risk ("Oriented: Yes",
             # "Hand Rails: Yes", a comment box) - not counted, so no filler action is asked for.
+            risk_seen.add(risk.evidence_id)
+            continue
+        if rules_flag and risk.evidence_id in by_id and not by_id[risk.evidence_id].risk_flagged:
             risk_seen.add(risk.evidence_id)
             continue
         if is_kind(risk.evidence_id, SourceType.ASSESSMENT, "A") and risk.evidence_id not in {
