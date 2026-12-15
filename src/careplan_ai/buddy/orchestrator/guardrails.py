@@ -197,35 +197,3 @@ def check_answer(markdown: str, known_labels: set[str], sources_text: str) -> Gu
     unsupported = sorted({v for v in _values(text) if not _supported(v, sources_text)})
     return GuardResult(text, dropped, redacted, unsupported)
 
-
-CARE_SKILL = "care_situation"
-_SENTENCE = re.compile(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+")
-
-
-def care_line_allowed(scope: str, skills: list[str]) -> bool:
-    """The nurse-in-charge line belongs to care situations and emergencies only."""
-    return scope == "emergency" or CARE_SKILL in skills
-
-
-def drop_care_line(markdown: str, phrase: str) -> tuple[str, bool]:
-    """Removes every sentence holding `phrase` (the nurse-in-charge line) - bold or not - and the
-    line it was on when nothing else is left. Returns the text and whether anything went."""
-    if not phrase or phrase.lower() not in markdown.lower():
-        return markdown, False
-    out: list[str] = []
-    dropped = False
-    for line in markdown.split("\n"):
-        if phrase.lower() not in line.lower():
-            out.append(line)
-            continue
-        parts = _SENTENCE.split(line)
-        kept = [p for p in parts if phrase.lower() not in p.lower()]
-        dropped = True
-        rest = " ".join(kept).strip()
-        if rest.count("**") % 2:  # the bold was split with the sentence: close it again
-            opened = rest.lstrip("#>- ").startswith("**")
-            rest = rest + "**" if opened else rest.replace("**", "", 1)
-        if rest.replace("*", "").strip():
-            out.append(rest)
-    text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
-    return text, dropped

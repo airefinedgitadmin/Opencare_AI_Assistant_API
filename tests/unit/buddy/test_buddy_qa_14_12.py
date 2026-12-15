@@ -11,7 +11,7 @@ from langchain_core.messages import AIMessage
 
 from careplan_ai.buddy import prompt_files
 from careplan_ai.buddy.agent_schemas import TOOLS
-from careplan_ai.buddy.orchestrator import agents, guardrails
+from careplan_ai.buddy.orchestrator import agents
 from careplan_ai.buddy.orchestrator.schemas import OrchestrateRequest, Task
 from careplan_ai.buddy.orchestrator.skills import all_skills
 from careplan_ai.buddy.orchestrator.tools import OpenCareTools, call_key
@@ -123,44 +123,6 @@ async def test_a_worker_shows_a_repeated_look_up_once_but_keeps_its_evidence(
     assert evidence
 
 
-# --- BUG-23: the nurse-in-charge line only for care situations ----------------------------------
-
-PHRASE = "procedures decide what happens next"
-
-
-def test_the_nurse_line_is_removed_from_a_non_care_answer() -> None:
-    text = ("**3 residents had a fall in the last month.**\n\n| Resident | Falls |\n|---|---|\n"
-            "| Abhi Wagh | 2 [S1] |\n\nThe nurse in charge and Stobhill's procedures decide what "
-            "happens next.\n\n_Based on 5 Falls Diary entries._")
-    out, dropped = guardrails.drop_care_line(text, PHRASE)
-    assert dropped
-    assert "nurse in charge" not in out
-    assert "| Abhi Wagh | 2 [S1] |" in out and out.endswith("_Based on 5 Falls Diary entries._")
-    assert "\n\n\n" not in out
-
-
-def test_the_nurse_line_in_bold_with_more_on_its_line_keeps_the_rest() -> None:
-    text = ("**The nurse in charge and Stobhill's procedures decide what happens next.** If you "
-            "want to record it, Open Care has:")
-    out, dropped = guardrails.drop_care_line(text, PHRASE)
-    assert dropped and out == "If you want to record it, Open Care has:"
-    out, _ = guardrails.drop_care_line(
-        "**Two falls. The nurse in charge and Stobhill's procedures decide what happens next.**",
-        PHRASE)
-    assert out == "**Two falls.**"
-
-
-def test_an_answer_without_the_line_is_unchanged() -> None:
-    text = "**Agnes is well.**\n\n\nMore."
-    assert guardrails.drop_care_line(text, PHRASE) == (text, False)
-
-
-def test_the_line_is_allowed_only_for_care_situations_and_emergencies() -> None:
-    assert guardrails.care_line_allowed("open_care", ["care_situation"])
-    assert guardrails.care_line_allowed("emergency", [])
-    assert not guardrails.care_line_allowed("open_care", ["notes", "statistics"])
-
-
 # --- BUG-19 / BUG-18: the team tool and own figures ---------------------------------------------
 
 
@@ -186,8 +148,6 @@ def test_the_team_tool_is_known_and_used_by_the_staff_skill_only(base_env: None)
     ("orch_writer_prompt.md", "Never use my_development figures"),  # BUG-18
     ("orch_writer_prompt.md", "never say there are no entries when the EVIDENCE has a result"),
     ("orch_writer_prompt.md", "never say a chart can be found or viewed anywhere in Open Care"),
-    ("orch_writer_prompt.md", "before any table, also when the answer is mostly a table"),  # 23
-    ("orch_planner_prompt.md", "never a care_situation task"),  # BUG-23
     ("orch_planner_prompt.md", "one staff_statistics task for team_figures"),  # BUG-19
     ("orch_planner_prompt.md", "choose the nearest chart that does"),  # BUG-21
     ("open_care_guide.md", "Open Care has no chart or graph screens"),  # BUG-22
