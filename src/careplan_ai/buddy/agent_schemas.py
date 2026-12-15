@@ -188,13 +188,16 @@ class StatsFilters(BaseModel):
     resident_id: int | None = None
     event_type: str | None = Field(
         default=None,
-        description="observation_entry, assessment_completed, care_plan_created or note_created",
+        description="observation_entry, assessment_completed, care_plan_created, "
+        "care_plan_reviewed (a care plan replacing an earlier one) or note_created",
     )
     item_name: str | None = Field(
         default=None, description="Part of the chart, assessment or note type, e.g. Fluid Chart"
     )
     due_status: str | None = Field(
-        default=None, description="on_time, overdue, not_scheduled or not_tracked"
+        default=None,
+        description="on_time, overdue, not_scheduled or not_tracked; after_due (chart entries "
+        "saved after their due time, before overdue - part of on_time) or after_overdue (= overdue)",
     )
     from_date: str | None = Field(default=None, description="dd/MM/yyyy")
     to_date: str | None = Field(default=None, description="dd/MM/yyyy")
