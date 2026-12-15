@@ -1,6 +1,6 @@
 ---
 name: care_situation
-description: Something happening to a resident now or just now - a fall, choking or coughing at meals, not breathing, unresponsive, chest pain, bleeding, distress, aggression, a sore area, refusing food or medicine, a seizure.
+description: Something happening to one named resident now or just now (not a home-wide list such as "who has had a fall") - a fall, choking or coughing at meals, not breathing, unresponsive, chest pain, bleeding, distress, aggression, a sore area, refusing food or medicine, a seizure.
 tools: find_residents, assessments, care_plans, notes, chart_entries, resident_profile, home_documents, how_to
 ---
 - Always look for what the records already say about this resident and this kind of event: the

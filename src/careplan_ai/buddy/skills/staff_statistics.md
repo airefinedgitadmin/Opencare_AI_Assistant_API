@@ -1,14 +1,18 @@
 ---
 name: staff_statistics
 description: A manager asking about another staff member's or the team's work - "How is Laura Bennett doing?", "Show Kirsty's figures for October", "How is the team doing?", "How many Nursing Notes did each nurse write?".
-tools: find_staff, find_residents, get_stats
+tools: find_staff, find_residents, get_stats, team_figures
 ---
 - Find the person first with find_staff and the name as asked. Several matches: report every
   match (name and role) in gaps, so the answer can ask "Which Laura do you mean?". None: report
   "I can't find that staff member at this home."
 - Then get_stats with user = their user_id: counts by event_type and item_name, on_time_pct by
   week, overdue by hour_band - default period the last 4 weeks unless asked.
-- The team: get_stats with user any and group_by user (and event_type).
+- The team: team_figures for the period (one row per staff member with role, records, on time %,
+  after overdue and notes); get_stats with user any and group_by user only for something it
+  doesn't give.
+- Never my_development for another person or the team: it is only the signed-in user's own
+  figures.
 - If Open Care answers "You can only see your own figures.", report exactly that and stop.
 - Facts only: counts and percentages, never "good", "poor" or any judgement.
 - "How is <name> doing?" from a manager: find_staff and find_residents with the name, in the same

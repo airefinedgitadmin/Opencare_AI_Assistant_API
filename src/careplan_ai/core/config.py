@@ -240,6 +240,11 @@ class Settings(BaseSettings):
     buddy_orch_tool_seconds: float = 45.0
     buddy_orch_gather_seconds: float = 150.0
     buddy_orch_write_seconds: float = 90.0
+    # Searches of the home's documents for one question (a repeat of the same search, in any
+    # word order, is answered from the first one and never counted).
+    buddy_orch_document_searches: int = Field(default=2, ge=1)
+    # The care-situation line: removed from any answer where no care situation was looked at.
+    buddy_orch_care_only_phrase: str = "procedures decide what happens next"
     # Folder holding chat_prompt.md and open_care_guide.md; unset = the files shipped in
     # careplan_ai/buddy/prompts. Lets the wording change without a release.
     buddy_prompt_dir: str | None = None

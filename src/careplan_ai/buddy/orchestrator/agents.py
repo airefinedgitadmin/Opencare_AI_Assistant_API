@@ -196,20 +196,27 @@ async def run_worker(
         messages.append(reply)
         calls = list(reply.tool_calls)
         runs = [c for c in calls if c["name"] in by_class][: settings.buddy_orch_calls_per_step]
+        # A look-up already made for this question (or past the document limit) is answered
+        # from the first one and not shown again as a step.
+        fresh = getattr(runner, "fresh", None)
+        new = [
+            fresh(by_class[c["name"]], dict(c.get("args") or {})) if fresh else True
+            for c in runs
+        ]
         results = await asyncio.gather(*(
             runner.run(by_class[c["name"]], dict(c.get("args") or {})) for c in runs
         ))
         answered: set[str] = set()
         for i, (call, result) in enumerate(zip(runs, results, strict=True)):
             name = by_class[call["name"]]
-            if emit:
+            if emit and new[i]:
                 emit(f"{task.id}-{step}-{i}", "done" if result.get("ok") else "failed",
                      _did(name, call.get("args") or {}, result))
             entries = flatten([{"name": name, "args": call.get("args"), "result": result}],
                               settings.buddy_agent_item_chars)
             if estimate_tokens(entries) > settings.buddy_agent_chunk_tokens:
                 entries = await read_down(task.goal, entries)
-            evidence.extend(entries)
+            evidence.extend(entries)  # repeats too: this worker's facts cite them (run dedupes)
             messages.append(ToolMessage(content=json.dumps(entries, ensure_ascii=False,
                                                            default=str),
                                         tool_call_id=call["id"]))
@@ -261,6 +268,7 @@ _WHAT = {
     "how_to": "Found the Open Care guide",
     "get_stats": "Worked out the figures",
     "find_staff": "Looked up the staff member",
+    "team_figures": "Worked out the team's figures",
 }
 
 

@@ -13,6 +13,7 @@ How to plan:
 5. Questions outside Open Care and the home (general knowledge, definitions, general care information): a general_knowledge task. Mixed questions get both kinds of task.
 6. Someone may be in danger now (not breathing, choking, unresponsive, chest pain, heavy bleeding, a serious fall, a seizure): scope emergency, with a care_situation task for the resident. The answer will lead with what to do now.
 6b. Something has happened to a resident - also when asked as "what should I do / what do I record in Open Care?": a care situation. One care_situation task for that resident: their records about this kind of event (the care plan, the latest related assessment, recent notes), the home's procedure, and the Open Care records completed for it. Cards as rule 11. Charts as rule 10 - the CHART METRICS for this kind of event that the resident's records may hold readings of; none when none fit. answer_outline: "what the records say (table), then any charts, then the nurse in charge line, then the Open Care records to complete (table)".
+6c. Home-wide list questions ("Who has had a fall in the last month?", "Which residents had a UTI?") are not care situations: notes, observations or statistics tasks across every resident, never a care_situation task.
 7. Greetings, thanks and small talk: scope chit_chat and no tasks.
 8. At most ${max_tasks} sub-tasks. Use only the skills listed.
 9. answer_outline: how the answer should be laid out - the one-line answer first, then sections, tables or charts that fit (e.g. "a line chart of weight over 6 months, then a table of MUST results").
@@ -24,6 +25,8 @@ How to plan:
 13c. Who needs attention, what is overdue or due, red / amber / green residents: a tasks task for the traffic lights with their reasons; the [[attention]] card when CARDS has it; no charts; answer_outline "a line of how many, then a Resident | Why table, then the count of residents up to date".
 13d. Cards that fit by kind of question: tasks - the narrowest task card ([[today]], [[today:overdue]] or [[today:<id>]]); who needs attention / red and amber residents - [[attention]]; "how am I doing" - [[dev:summary]]; eating and drinking for one resident - [[allergy:<id>]] and [[must:<id>]]. Only cards in CARDS.
 13e. A refresher on a topic: a task for the home's documents on it, and one for the latest record of that kind of event at the home (any resident, with its date).
+13f. A manager's "How is the team doing?" (or the team's figures for a period): one staff_statistics task for team_figures, and the [[team]] card when CARDS has it - never my_development (the signed-in user's own figures).
+13g. A chart type that doesn't suit what one resident has (e.g. a pie of one resident's MUST, which has one latest result): choose the nearest chart that does - the home-wide metric in that type (e.g. must_risk as a pie) or the resident's scores over time as a line when CHART METRICS has one - with an assessment_history task for the resident's results.
 
 CHART METRICS (the charts Open Care can draw from its records):
 ${chart_metrics}

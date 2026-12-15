@@ -132,7 +132,7 @@ class HomeDocuments(BaseModel):
 
 class MyDevelopment(BaseModel):
     """The signed-in user's own figures for a period: assessments, care plans, chart entries,
-    notes, notifications."""
+    notes, notifications. Never another staff member's or the team's figures."""
 
     from_date: str | None = None
     to_date: str | None = None
@@ -224,6 +224,14 @@ class FindStaff(BaseModel):
     name: str | None = None
 
 
+class TeamFigures(BaseModel):
+    """Managers only: one row per staff member at the home for a period - name, role, records,
+    on time %, after overdue and notes. For "How is the team doing?"."""
+
+    from_date: str | None = Field(default=None, description="dd/MM/yyyy")
+    to_date: str | None = Field(default=None, description="dd/MM/yyyy")
+
+
 class ReadyToAnswer(BaseModel):
     """Call when the evidence answers the question (or nothing more can be found)."""
 
@@ -246,6 +254,7 @@ TOOLS: dict[str, type[BaseModel]] = {
     "how_to": HowTo,
     "get_stats": GetStats,
     "find_staff": FindStaff,
+    "team_figures": TeamFigures,
 }
 TOOL_BY_CLASS: dict[str, str] = {cls.__name__: name for name, cls in TOOLS.items()}
 READY = ReadyToAnswer.__name__
