@@ -197,7 +197,8 @@ class StatsFilters(BaseModel):
     due_status: str | None = Field(
         default=None,
         description="on_time, overdue, not_scheduled or not_tracked; after_due (chart entries "
-        "saved after their due time, before overdue - part of on_time) or after_overdue (= overdue)",
+        "saved after their due time, before overdue - part of on_time) or after_overdue "
+        "(= overdue)",
     )
     from_date: str | None = Field(default=None, description="dd/MM/yyyy")
     to_date: str | None = Field(default=None, description="dd/MM/yyyy")
