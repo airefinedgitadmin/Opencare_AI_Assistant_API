@@ -222,16 +222,23 @@ async def orchestrate(req: OrchestrateRequest, runner: ToolRunner) -> AsyncItera
             logger.warning("buddy_orch_repair_failed", request_id=req.request_id,
                            error=type(exc).__name__)
         yield _step("check", "done", "Checked every value against the records")
+    answer = checked.markdown
+    care_line_dropped = False
+    if not guardrails.care_line_allowed(plan.scope, [t.skill for t in plan.tasks]):
+        answer, care_line_dropped = guardrails.drop_care_line(
+            answer, settings.buddy_orch_care_only_phrase
+        )
     yield _step("write", "done", "Wrote the answer")
     yield sse("done", {
-        "answer_markdown": checked.markdown,
+        "answer_markdown": answer,
         "scope": plan.scope,
         "plan": [t.model_dump() for t in plan.tasks],
         "tools_called": getattr(runner, "calls", []),
         "charts": [c.model_dump() for c in plan.charts],
         "guard": {"dropped_labels": checked.dropped_labels, "redacted": checked.redacted,
                   "dropped_tokens": dropped_tokens,
-                  "unsupported": checked.unsupported, "repaired": repaired},
+                  "unsupported": checked.unsupported, "repaired": repaired,
+                  "care_line_dropped": care_line_dropped},
         "model": get_settings().buddy_model_id,
         "input_tokens": usage.get("input_tokens", 0),
         "output_tokens": usage.get("output_tokens", 0),

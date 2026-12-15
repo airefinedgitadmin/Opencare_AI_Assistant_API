@@ -91,7 +91,9 @@ def test_statistics_skills_and_tools_and_javas_nested_argument_names(base_env: N
     skills = all_skills()
     assert skills["statistics"].tools == ("get_stats", "my_development")
     # OPENCARE-126: find_residents too - a name that is both a resident's and a staff member's.
-    assert skills["staff_statistics"].tools == ("find_staff", "find_residents", "get_stats")
+    # QA 14/12 BUG-19: team_figures for "How is the team doing?".
+    assert skills["staff_statistics"].tools == ("find_staff", "find_residents", "get_stats",
+                                                "team_figures")
     assert {"get_stats", "find_staff"} <= set(TOOLS)
     args = {"measure": "count", "group_by": ["week"],
             "filters": {"user": "me", "from_date": "01/11/2026", "to_date": None, "item_name": ""}}
