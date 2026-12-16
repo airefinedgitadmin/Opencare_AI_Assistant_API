@@ -562,6 +562,16 @@ def care_standards(
             standards.append((str(tpr["label"]).format(finding=finding), step.format(name=name),
                               entry_id))
 
+    # OPENCARE-141: how often care is given in pathways with no scored standard (Oral Health,
+    # Falls, Bladder and Bowel). Supporting: the draft takes a frequency from them for care the
+    # records call for, but they are never required and never an action on their own.
+    how_often = [
+        (str(part["label"]), step.format(name=name), None)
+        for part in (conf.get("frequencies") or {}).get("pathways", [])
+        if _matches(part.get("pathway"), pathway)
+        for step in part["steps"]
+    ]
+    supporting = len(standards)
     return [
         EvidenceItem(
             id=f"K{i}",
@@ -570,6 +580,7 @@ def care_standards(
             backed_by=ref,
             label=label,
             text=text,
+            supporting=i > supporting,
         )
-        for i, (label, text, ref) in enumerate(standards, start=1)
+        for i, (label, text, ref) in enumerate(standards + how_often, start=1)
     ]

@@ -41,27 +41,27 @@ QUESTIONS = [
 ]
 
 DRAFT = [
-    "Staff should keep Agnes’s four‑wheeled walker within reach at all times and place a "
+    "Staff keep Agnes’s four‑wheeled walker within reach at all times and place a "
     "sensor mat beside her bed overnight, and prompt her to use her walker when she often stands "
     "up from her chair to go to the toilet and when she often gets out of bed overnight; offer "
     "balance and mobility support during these times, with awareness of her recent falls in the "
     "last 12 months.",
-    "Staff should walk with Agnes to the bathroom overnight and do not leave her to walk on her "
+    "Staff walk with Agnes to the bathroom overnight and do not leave her to walk on her "
     "own at night, responding promptly when she asks to go, as per the falls review and with "
     "awareness that continence issues contribute to her falls risk and that she does not like "
     "waiting for staff.",
-    "Staff should check that Agnes does not wear ill‑fitting shoes, high‑heel shoes, or shoes "
+    "Staff check that Agnes does not wear ill‑fitting shoes, high‑heel shoes, or shoes "
     "without grip, and ensure suitable clothing and footwear before mobilising.",
-    "Staff should provide close supervision during mobility and use clear, simple prompts when she "
+    "Staff provide close supervision during mobility and use clear, simple prompts when she "
     "is confused, disorientated, restless, highly irritable or agitated, or when she has reduced "
     "insight or judgment or is uncooperative.",
-    "Staff should provide close supervision during mobility when Agnes has poor vision.",
-    "Staff should help Agnes sit for a moment before standing and check her lying and standing "
+    "Staff provide close supervision during mobility when Agnes has poor vision.",
+    "Staff help Agnes sit for a moment before standing and check her lying and standing "
     "blood pressure when dizziness on standing is reported.",
-    "Staff should check how Agnes feels before standing and during walking and avoid rushing if "
+    "Staff check how Agnes feels before standing and during walking and avoid rushing if "
     "she reports dizziness on standing or has lost weight recently unintentionally or reduced "
     "appetite.",
-    "Staff should provide close supervision during mobility when she is taking 4 or more "
+    "Staff provide close supervision during mobility when she is taking 4 or more "
     "medicines.",
     "Staff to keep her room clear of clutter and her call bell within reach.",
 ]
@@ -115,7 +115,7 @@ def test_the_answer_tacked_on_as_a_reason_is_taken_out() -> None:
         "offer balance and mobility support during these times."
     )
     assert strip_reason(DRAFT[1]) == (
-        "Staff should walk with Agnes to the bathroom overnight and do not leave her to walk on "
+        "Staff walk with Agnes to the bathroom overnight and do not leave her to walk on "
         "her own at night, responding promptly when she asks to go, as per the falls review."
     )
 
@@ -142,17 +142,17 @@ def test_the_draft_is_sent_back_with_each_problem() -> None:
 
 # MUST retest 26/11/2026 (Agnes): exact actions of the draft.
 MUST_DRAFT = [
-    "Staff should weigh Agnes weekly on the same scales.",
-    "Staff should record everything Agnes eats and drinks on the Food and Fluid charts.",
-    "Staff should rescreen MUST monthly, or sooner if Agnes's weight drops.",
-    "Staff should tell the nurse or GP, and follow up any dietitian referral, if Agnes's weight "
+    "Staff weigh Agnes weekly on the same scales.",
+    "Staff record everything Agnes eats and drinks on the Food and Fluid charts.",
+    "Staff rescreen MUST monthly, or sooner if Agnes's weight drops.",
+    "Staff tell the nurse or GP, and follow up any dietitian referral, if Agnes's weight "
     "keeps falling or Agnes eats less than half of each meal for 3 days.",
-    "Staff should offer Agnes a drink every 1-2 hours while awake to reach 1500 ml a day, and "
+    "Staff offer Agnes a drink every 1-2 hours while awake to reach 1500 ml a day, and "
     "record each drink on the Fluid Chart.",
-    "Staff should offer small portions and sweet foods that Agnes prefers.",
-    "Staff should continue the fortified diet that has been started and follow up the dietitian "
+    "Staff offer small portions and sweet foods that Agnes prefers.",
+    "Staff continue the fortified diet that has been started and follow up the dietitian "
     "referral that has been requested.",
-    "Staff should follow up with the GP who was told about Agnes's poor appetite.",
+    "Staff follow up with the GP who was told about Agnes's poor appetite.",
 ]
 
 
@@ -169,8 +169,8 @@ def test_what_has_already_happened_is_taken_out_of_the_action() -> None:
     result = validate_draft(evidence, draft, resident_name="Agnes", pathway="MUST",
                             with_outcomes=False)
     assert [c.text for c in result.cards] == [
-        "Staff should continue the fortified diet and follow up the dietitian referral.",
-        "Staff should follow up with the GP.",
+        "Staff continue the fortified diet and follow up the dietitian referral.",
+        "Staff follow up with the GP.",
     ]
     assert sum("already happened" in p for p in result.problems) == 2
 
@@ -211,7 +211,7 @@ def _oral_draft(actions: list[ActionOut], kind: str) -> DraftPlanOut:
 
 
 def test_a_note_that_changes_the_care_must_be_covered() -> None:
-    gum_only = [ActionOut(text="Staff should check the sore spot on Agnes's gum every day.",
+    gum_only = [ActionOut(text="Staff check the sore spot on Agnes's gum every day.",
                           evidence_ids=["A1"])]
     result = validate_draft([GUM, OLD_ORAL, ORAL_REVIEW], _oral_draft(gum_only, "update"),
                             resident_name="Agnes", pathway="Oral Health Assessment",
@@ -223,9 +223,9 @@ def test_a_note_that_changes_the_care_must_be_covered() -> None:
 
 def test_the_update_written_as_an_action_is_accepted() -> None:
     actions = [
-        ActionOut(text="Staff should check the sore spot on Agnes's gum every day.",
+        ActionOut(text="Staff check the sore spot on Agnes's gum every day.",
                   evidence_ids=["A1"]),
-        ActionOut(text="Staff should clean Agnes's upper denture morning and night.",
+        ActionOut(text="Staff clean Agnes's upper denture morning and night.",
                   evidence_ids=["R1"]),
     ]
     result = validate_draft([GUM, OLD_ORAL, ORAL_REVIEW], _oral_draft(actions, "update"),
@@ -236,7 +236,7 @@ def test_the_update_written_as_an_action_is_accepted() -> None:
 
 
 def test_a_status_note_is_still_not_required() -> None:
-    gum_only = [ActionOut(text="Staff should check the sore spot on Agnes's gum every day.",
+    gum_only = [ActionOut(text="Staff check the sore spot on Agnes's gum every day.",
                           evidence_ids=["A1"])]
     result = validate_draft([GUM, OLD_ORAL, ORAL_REVIEW], _oral_draft(gum_only, "status"),
                             resident_name="Agnes", pathway="Oral Health Assessment",

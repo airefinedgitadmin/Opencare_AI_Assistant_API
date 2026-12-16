@@ -10,6 +10,7 @@ import re
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
+from careplan_ai.agents.care_plan.plan_wording import banned_words
 from careplan_ai.agents.care_plan.schemas import (
     ActionOut,
     DraftPlanOut,
@@ -22,6 +23,13 @@ from careplan_ai.agents.care_plan.schemas import (
     SourceType,
 )
 from careplan_ai.library.models import StyleExample, pathway_key
+
+
+def with_banned_words(prompt: str) -> str:
+    """OPENCARE-141: the words a care plan never uses, from settings (careplan_banned_words)."""
+    words = banned_words()
+    listed = ", ".join(f'"{w}"' for w in words) if words else "of advice"
+    return prompt.replace("{banned}", listed)
 
 DRAFT_SYSTEM_PROMPT = """\
 You help care staff in a UK care home write a care plan for one resident and \
@@ -78,10 +86,22 @@ thickened fluids question means normal drinks.
 needs an action that cites it - e.g. a Food chart showing how much of each \
 meal was eaten needs a food action that cites it.
 - An action is the care response to a need or risk in the evidence. Where the \
-evidence shows only the risk (e.g. "Dentures: Yes"), write the support \
-tentatively, as staff would: "Staff should offer Cathy assistance or \
-prompting with her dentures". Never invent a level of help, frequency, time, \
-amount or piece of equipment.
+evidence shows only the risk (e.g. "Dentures: Yes"), write the support as a \
+plan staff carry out, with when it happens: "Staff offer Cathy help or \
+prompting with her dentures every morning and every night". Never invent a \
+level of help, amount or piece of equipment; take the frequency from the \
+evidence or the care standard (see A PLAN, NOT ADVICE).
+- A PLAN, NOT ADVICE (OPENCARE-141). Every action is a direct instruction in \
+the present or future: "Staff clean Agnes's denture every morning and every \
+night." or "Staff will ...". Never use the words {banned} - not "Staff should \
+offer", but "Staff offer"; not "consider a sensor mat", but "Staff place the \
+sensor mat by Agnes's bed every night"; not "try to encourage", but "Staff \
+encourage". Every action says HOW OFTEN or WHEN: use the frequency or time the \
+evidence gives; if it gives none, use the frequency in this pathway's care \
+standard (K items, including "supporting" ones - cite that K item with the \
+records the action answers); if neither gives one, say when it happens in the \
+resident's day ("at every meal", "each time she uses the toilet", "every \
+morning and every night"). Never leave the frequency out.
 - An action describes the care itself. Never refer to the records in it \
 ("follow the previous care plan", "as per the assessment", "the care plan \
 item"). If a P item states no care you can write as an action without \
@@ -112,14 +132,15 @@ rapidly: Yes"), no form field ("Sex: F", "Age: 81+", "Special Risks"), no \
 score ("in response to a MUST Score 1", "his overall score is 3"), no chart \
 field or line ("record type", "2 entries on 16/11/2026", "24/11/2026 15:33 \
 · Observation: ..."), and never a note copied word for word. Start each \
-action with "Staff should" or a verb. Scores, answers and readings stay in \
+action with "Staff" and a verb in the present ("Staff help ..."), with \
+"Staff will", or with a verb. Scores, answers and readings stay in \
 the cited evidence, which staff see under View. Never copy a form's list of \
 clinical terms or symptoms into an action - say what staff do in everyday \
 words a carer would use.
 - P and H items are evidence of what was planned before, not wording to copy. \
 Where an earlier plan's line gives a reason, is paperwork or breaks any other \
 rule here, write the care it describes by these rules instead. Write a P item \
-you keep as a new instruction ("Staff should ..."), never word for word.
+you keep as a new instruction ("Staff ..."), never word for word.
 - Check every P item against the CURRENT scores, levels and notes, not only \
 against notes that contradict it in words. A P item the new score or diet \
 level makes wrong is not_used, citing the item that shows it: e.g. "cut up \
@@ -134,12 +155,12 @@ sensor mat by Cathy's bed at night and respond as soon as it alerts", not \
 - STAY IN THE PATHWAY. Every action is about the pathway named after \
 "Pathway:". Content that belongs to another pathway (e.g. a dentist \
 appointment in a MUST plan) is used ONLY where it directly affects this \
-pathway, and is then worded for this pathway (e.g. "Staff should check \
+pathway, and is then worded for this pathway (e.g. "Staff check \
 Cathy's denture is in and comfortable before meals").
 - Each action is ONE thing staff do, stated clearly, with how often or when \
-if the evidence gives it ("record every drink on the Fluid chart", not "keep \
-the charts that have been started"; "weigh her weekly" only if the evidence \
-says weekly).
+("record every drink on the Fluid chart", not "keep the charts that have been \
+started"; "weigh her weekly" only if the evidence or a K item says weekly - \
+see A PLAN, NOT ADVICE for where the frequency comes from).
 - Where the assessment records a score or risk level (e.g. "MUST score 1 - \
 Medium risk"), the actions must respond to it, using the score and level in \
 the evidence's own words.
@@ -173,7 +194,8 @@ repeating, getting worse or better, or coming back after an earlier care plan. \
 Each cites at least two item ids, in one short sentence using the items' own \
 words, with no cause, diagnosis or prediction. Empty if there are none.
 5. actions: write the suggested actions. Each is one or two plain sentences in \
-UK English, person-centred, and starts with "Staff should". Refer to the \
+UK English, person-centred, a direct instruction starting with "Staff" and a \
+present-tense verb (or "Staff will"), and says how often or when. Refer to the \
 resident by the name given after "Resident:". Leave outcome_text empty - \
 outcomes are written later, only for the actions staff add.
 6. carry_over: ids of P items that are still current but state no care you \
@@ -200,13 +222,16 @@ You reword one sentence (or two) of a care plan for UK care staff.
 
 RULES
 - Keep exactly the same facts and every point in the current wording. Do not \
-add, remove or change any fact, number, frequency, equipment or person.
+add, remove or change any fact, number, frequency, equipment or person. Keep \
+the frequency or time the current wording gives.
 - Use only the evidence given. Refer to the resident by the name given after "Resident:".
 - STYLE EXAMPLES, if given, are other residents' anonymised care plans: copy \
 only their tone and vocabulary, never a fact from them.
 - Write it differently from every earlier wording listed.
-- Keep the same form: an ACTION starts with "Staff should"; an OUTCOME \
-describes the result for the resident (e.g. "Cathy will ...").
+- Keep the same form: an ACTION is a direct instruction starting with "Staff" \
+and a present-tense verb (or "Staff will"); an OUTCOME describes the result \
+for the resident (e.g. "Cathy will ...").
+- A plan, not advice: never use the words {banned}.
 - Plain, person-centred UK English, one or two sentences.
 """
 
@@ -234,8 +259,11 @@ Every outcome must:
 1. Be a RESULT for the resident, not a staff task: "Cathy drinks the daily \
 amount her Fluid chart sets", never "Cathy will be offered drinks". Never a \
 record standing in for the result: never "Cathy is recorded as drinking ...".
-2. Be checkable at the next review: a number, a frequency, a yes/no or a clear \
-change (e.g. "no further falls", "redness resolved").
+2. Be checkable by the review date: a number, a frequency, a yes/no or a clear \
+change (e.g. "no further falls by the review date", "redness resolved"). \
+Staff must be able to say at the review whether it was met. Never use the \
+words {banned} - an outcome states the result ("Cathy has no falls by the \
+review date"), never what may happen.
 3. Link to the plan: follow from its actions and the need or risk in their \
 quotes. Every risk listed after "Flagged risks:" needs an outcome.
 4. Use ONLY targets recorded in its quotes (assessment, chart target, SLT, GP, \
@@ -329,11 +357,14 @@ general knowledge, not what is usual in care.
 Separate two things in every statement:
   FACTS about the resident (what she has, needs, does, prefers, how she is) - \
 each must be stated in the quotes.
-  The CARE RESPONSE (what staff should do) - this is the plan's job, so it is \
+  The CARE RESPONSE (what staff do) - this is the plan's job, so it is \
 NOT expected to be in the quotes. It is fine when it responds to a need or \
 risk the quotes show and stays proportionate: e.g. quote "Dentures: Yes" -> \
-"Staff should offer Cathy assistance or prompting with her dentures" is \
-supported. An OUTCOME is the intended result of its action, stated as a goal \
+"Staff offer Cathy help or prompting with her dentures every morning and \
+every night" is supported. A frequency taken from a cited care standard (K) \
+quote, or the routine time the care happens ("at every meal", "every morning \
+and every night", "each time she uses the toilet"), is part of the care \
+response, not overstated. An OUTCOME is the intended result of its action, stated as a goal \
 - fine when it follows from the action and adds no new fact. A measurable goal \
 is fine when its target is in the quotes (e.g. a fluid target of 1500 ml) or \
 it uses general wording ("weight stays stable"); a target no quote gives is \
@@ -508,6 +539,9 @@ _EXAMPLE_EVIDENCE = [
                  date="12/10/2026", linked_to_pathway=False),
     EvidenceItem(id="V1", source_type=SourceType.OBSERVATION, label="Oral Health",
                  text="Oral care: Prompted; Gums: Sore", date="13/10/2026"),
+    EvidenceItem(id="K1", source_type=SourceType.CARE_STANDARD,
+                 label="Oral Health care standard - how often", supporting=True,
+                 text="Clean Cathy's teeth or dentures every morning and every night."),
 ]
 
 _EXAMPLE_OUTPUT = DraftPlanOut(
@@ -531,15 +565,15 @@ _EXAMPLE_OUTPUT = DraftPlanOut(
     ],
     actions=[
         ActionOut(
-            text="Staff should offer Cathy assistance or prompting with her upper dentures "
-                 "and support her to keep using them.",
-            evidence_ids=["A1", "P3", "R1"],
+            text="Staff offer Cathy help or prompting with her upper dentures every morning "
+                 "and every night, and support her to keep using them.",
+            evidence_ids=["A1", "P3", "R1", "K1"],
         ),
         ActionOut(
-            text="Staff should prompt Cathy to carry out oral hygiene to keep particles, "
-                 "tartar and plaque from building up, and may need to assist her with it, "
-                 "taking care as her gums have felt sore when brushing.",
-            evidence_ids=["A2", "P2", "R1", "R2", "N1", "V1"],
+            text="Staff prompt Cathy to clean her teeth every morning and every night to keep "
+                 "particles, tartar and plaque from building up, help her when she cannot "
+                 "manage, and brush gently around her sore gums.",
+            evidence_ids=["A2", "P2", "R1", "R2", "N1", "V1", "K1"],
         ),
     ],
 )
@@ -564,7 +598,7 @@ def build_agent_messages(
     """The care plan agent's opening messages. The system prompt (rules, tools,
     worked example) is identical for every request - the cacheable prefix."""
     return [
-        SystemMessage(content=AGENT_SYSTEM_PROMPT),
+        SystemMessage(content=with_banned_words(AGENT_SYSTEM_PROMPT)),
         HumanMessage(
             content=f"Resident: {resident_name or 'the resident'}\n"
             f"Pathway: {pathway or 'Not specified'}\n\n"
@@ -599,7 +633,7 @@ def build_redraft_messages(
     if style:
         parts.append(style)
     return [
-        SystemMessage(content=REDRAFT_SYSTEM_PROMPT),
+        SystemMessage(content=with_banned_words(REDRAFT_SYSTEM_PROMPT)),
         HumanMessage(content="\n".join(parts)),
     ]
 
@@ -622,14 +656,15 @@ def build_outcome_messages(
     for ref, text, quotes in actions:
         block = f"[{ref}] ACTION: {text}\nQUOTES:\n{format_evidence(quotes)}"
         if ref in feedback:
-            block += (f"\nREJECTED EARLIER OUTCOME (not supported by the quotes): "
-                      f"{feedback[ref]}\nWrite one that says only what the quotes support.")
+            block += (f"\nREJECTED EARLIER OUTCOME (not supported by the quotes, or reads as "
+                      f"advice): {feedback[ref]}\nWrite one that says only what the quotes "
+                      f"support, as a result checkable by the review date.")
         blocks.append(block)
     if feedback:
         blocks.append("Write only the outcomes that replace the rejected ones, each with "
                       "the ref it was rejected for; the other actions are there for context.")
     return [
-        SystemMessage(content=OUTCOME_SYSTEM_PROMPT),
+        SystemMessage(content=with_banned_words(OUTCOME_SYSTEM_PROMPT)),
         HumanMessage(
             content=f"Resident: {resident_name or 'the resident'}\n"
             f"Pathway: {pathway or 'Not specified'}\n"

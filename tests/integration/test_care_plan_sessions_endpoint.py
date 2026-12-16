@@ -58,11 +58,11 @@ START_PAYLOAD = {
 
 # Evidence ids for START_PAYLOAD: A1 dentures, A2 plaque, A3 no pain,
 # P1 independent, P2 prompting, O1 no discomfort, R1 assist.
-ACTION_1 = ActionOut(text="Staff should help Cathy look after her dentures.",
+ACTION_1 = ActionOut(text="Staff help Cathy look after her dentures every morning and night.",
                      evidence_ids=["A1"], outcome_text="Cathy will keep using her dentures.",
                      outcome_evidence_ids=["A1"])
-ACTION_2 = ActionOut(text="Staff should prompt Cathy with oral hygiene to reduce plaque, and "
-                          "may need to assist with providing it.",
+ACTION_2 = ActionOut(text="Staff prompt Cathy with oral hygiene every morning to reduce "
+                          "plaque, and assist with providing it.",
                      evidence_ids=["A2", "P2", "R1"],
                      outcome_text="Cathy will not experience any oral discomfort.",
                      outcome_evidence_ids=["A2", "O1"])
@@ -88,8 +88,8 @@ def fake_models(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:  # type: ig
     """Care plan agent submits FAKE_DRAFT; verifier agent supports everything."""
     calls: dict[str, list] = {"redraft": [], "verify": []}  # type: ignore[type-arg]
     calls["draft"] = fake_agent(monkeypatch, lambda role, messages: FAKE_DRAFT)
-    redraft_texts = iter(["Staff should support Cathy to care for her dentures.",
-                          "Staff should help with dentures 4 times daily."])
+    redraft_texts = iter(["Staff support Cathy to care for her dentures.",
+                          "Staff help with dentures 4 times daily."])
 
     async def _redraft(**kwargs: object) -> str:
         calls["redraft"].append(kwargs)
@@ -144,7 +144,9 @@ def test_start_session_returns_checked_and_verified_cards_with_traceable_evidenc
     with TestClient(create_app()) as client:
         session = _start(client)
 
-    assert fake_models["draft"][0]["evidence"] == ["A1", "A2", "A3", "P1", "P2", "O1", "R1"]
+    assert fake_models["draft"][0]["evidence"] == ["A1", "A2", "A3", "P1", "P2", "O1", "R1",
+                                                    # OPENCARE-141: Oral Health "how often"
+                                                    "K1", "K2", "K3", "K4"]
     assert len(fake_models["draft"]) == 1  # clean draft -> no revision
     assert [c["id"] for c in session["cards"]] == ["S1", "S2"]
     assert session["nextActionCardId"] == "S1"
@@ -403,18 +405,18 @@ def test_redraft_is_kept_only_when_code_checks_and_the_verifier_confirm_it(
 
         monkeypatch.setattr("careplan_ai.agents.care_plan.llm.verify_statements", _verify)
         monkeypatch.setattr("careplan_ai.agents.care_plan.llm.generate_redraft",
-                            lambda **_: _async("Staff should support Cathy with her dentures."))
+                            lambda **_: _async("Staff support Cathy with her dentures."))
         third = client.post(f"{url}/S1/redraft", json={"target": "action"}, headers=HEADERS).json()
 
     s1 = first["cards"][0]
-    assert s1["text"] == "Staff should support Cathy to care for her dentures."
+    assert s1["text"] == "Staff support Cathy to care for her dentures."
     assert s1["verification"] == "supported"
-    assert s1["wordingHistory"] == ["Staff should help Cathy look after her dentures."]
+    assert s1["wordingHistory"] == [ACTION_1.text]
     assert s1["evidenceIds"] == ["A1"]  # same evidence
     assert first["cards"][1] == session["cards"][1]  # other cards untouched
     # Second redraft invented "4 times daily" -> rejected by code, wording kept.
     assert second["cards"][0]["text"] == s1["text"]
-    assert "Redraft discarded" in second["cards"][0]["warnings"][0]
+    assert any("Redraft discarded" in w for w in second["cards"][0]["warnings"])
     # Third passed the code checks but the verifier rejected it -> wording kept.
     assert third["cards"][0]["text"] == s1["text"]
 
@@ -436,7 +438,7 @@ def test_one_by_one_flow_outcomes_follow_added_actions_and_finalize_saves_trace(
                             headers=HEADERS)
         assert early.status_code == 409
 
-        edited = "Staff should help Cathy with her dentures."
+        edited = "Staff help Cathy with her dentures."
         s = client.post(f"{url}/S1/decision", headers=HEADERS,
                         json={"decision": "add", "text": edited}).json()
         assert s["cards"][0]["edited"] is True
@@ -466,13 +468,13 @@ def test_one_by_one_flow_outcomes_follow_added_actions_and_finalize_saves_trace(
     assert subject["assessmentTemplateUserId"] == 42 and subject["evidenceAsOf"]
     statements = stored["statements"]
     assert [(s["cardId"], s["field"]) for s in statements] == [("S1", "action"), ("S1", "outcome")]
-    assert statements[0]["text"] == "Staff should help Cathy with her dentures."
+    assert statements[0]["text"] == "Staff help Cathy with her dentures."
     assert statements[0]["edited"] is True
     assert statements[0]["verification"] == "supported"
     assert statements[0]["evidence"][0]["text"] == "Yes"
     assert stored["notUsed"][0]["supersededBy"] == "R1"
     # Without the evidence the trace still holds its statements, but no record text.
-    assert blind["statements"][0]["text"] == "Staff should help Cathy with her dentures."
+    assert blind["statements"][0]["text"] == "Staff help Cathy with her dentures."
     assert blind["statements"][0]["evidence"][0]["changed"] is True
     assert after.status_code == 409  # finalized sessions are read-only
 
@@ -572,7 +574,7 @@ def test_each_need_gets_its_best_matches_and_the_rest_stays_searchable(
     ]
     assert session["omitted"] == []
     assert session["notices"][-1] == (
-        "The AI read all 13 records. 4 of them have nothing for this pathway."
+        "Open Care Buddy read all 13 records. 4 of them have nothing for this pathway."
     )
 
 
@@ -616,7 +618,7 @@ def test_records_no_reader_could_read_are_reported_not_dropped(
 
     assert session["omitted"] == ["C1", "C2", "C3", "C4"]
     assert session["notices"][-1] == (
-        "The AI could not read 4 of 13 records - check them yourself before saving."
+        "Open Care Buddy could not read 4 of 13 records - check them yourself before saving."
     )
     assert session["cards"]  # the draft still goes ahead
 
@@ -645,7 +647,7 @@ def test_history_and_patterns_inform_the_plan_but_never_become_requirements(
                    "note": "Cathy refused to brush her teeth again."}],
         "relatedCarePlans": [
             {"carePlanId": 800, "carePlanDate": "01/02/2025", "pathway": "Oral Health Assessment",
-             "status": "archived", "action": "Staff should help Cathy clean her teeth daily."},
+             "status": "archived", "action": "Staff help Cathy clean her teeth daily."},
         ],
     }
     draft = FAKE_DRAFT.model_copy(update={
@@ -773,7 +775,7 @@ def test_every_record_is_used_and_unanswered_questions_are_listed(
         'Placeholder text (e.g. "test") left out of 2 records.',
         "Not answered in Bedroom Fire Risk Assessment (BFRA): Does the resident smoke?; "
         "Are there electrical heaters in the room?.",
-        "The AI read the one record.",
+        "Open Care Buddy read the one record.",
         # OPENCARE-114: the note no action covered is listed, not pasted in as an action.
         "Open Care Buddy did not write an action for this record. Check it and add one if it is "
         'needed: "Nursing note: Cathy smokes in the garden."',

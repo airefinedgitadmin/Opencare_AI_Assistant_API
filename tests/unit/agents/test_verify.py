@@ -34,9 +34,9 @@ def _action(text: str, ids: list[str], outcome: str = "") -> ActionOut:
 
 DRAFT = DraftPlanOut(risks=[RiskFlagOut(evidence_id="A2", reason="Sore gums")],
                      note_classes=[], not_used=[], actions=[
-    _action("Staff should give full help with denture cleaning.", ["P1", "R1"],
+    _action("Staff give full help with denture cleaning.", ["P1", "R1"],
             "Cathy's dentures will be clean."),
-    _action("Staff should check Cathy's sore gums.", ["A2"]),
+    _action("Staff check Cathy's sore gums.", ["A2"]),
 ])
 
 
@@ -82,7 +82,7 @@ def test_feedback_names_the_statement_and_the_words_at_fault() -> None:
                               "S1": _verdict("S1", "supported")}, result)
 
     assert feedback == [
-        "Action \"Staff should check Cathy's sore gums.\" is overstated by its quotes: "
+        "Action \"Staff check Cathy's sore gums.\" is overstated by its quotes: "
         "'check' - A2 only says sore - reword it to say only what its quotes say, or cite the "
         "evidence that does."
     ]

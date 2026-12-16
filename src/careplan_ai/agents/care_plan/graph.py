@@ -28,9 +28,12 @@ The order is fixed: the models never choose what happens next.
 """
 
 import asyncio
+import inspect
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -85,6 +88,25 @@ class DraftState(TypedDict, total=False):
     verdicts: dict[str, VerdictOut] | None
     final: ValidationResult
     rejected: int
+    # OPENCARE-141: seconds spent in each step of this draft (a step run twice adds up).
+    timings: dict[str, float]
+
+
+def _timed(
+    step: str, node: Callable[[DraftState], Any]
+) -> Callable[[DraftState], Awaitable[DraftState]]:
+    """OPENCARE-141: runs a graph step and adds the seconds it took to the draft's timings."""
+
+    async def run(state: DraftState) -> DraftState:
+        started = time.perf_counter()
+        out = node(state)
+        if inspect.isawaitable(out):
+            out = await out
+        timings = dict(state.get("timings") or {})
+        timings[step] = round(timings.get(step, 0.0) + time.perf_counter() - started, 3)
+        return {**out, "timings": timings}
+
+    return run
 
 
 def _pack(state: DraftState) -> DraftState:
@@ -219,11 +241,14 @@ def _apply(state: DraftState) -> DraftState:
 @lru_cache
 def build_draft_graph() -> CompiledStateGraph:
     graph = StateGraph(DraftState)
-    graph.add_node("pack", _pack)
-    graph.add_node("prepare", _prepare)
-    graph.add_node("agent", _agent)
-    graph.add_node("verify", _verify)
-    graph.add_node("apply", _apply)
+    # OPENCARE-141: each step is timed - pack = building the prompt from the records, prepare =
+    # reader agents + style examples, agent = the AI call(s) writing the actions, verify = the
+    # verifier agent, apply = post-processing.
+    graph.add_node("pack", _timed("pack", _pack))
+    graph.add_node("prepare", _timed("prepare", _prepare))
+    graph.add_node("agent", _timed("agent", _agent))
+    graph.add_node("verify", _timed("verify", _verify))
+    graph.add_node("apply", _timed("apply", _apply))
     graph.set_entry_point("pack")
     graph.add_edge("pack", "prepare")
     graph.add_edge("prepare", "agent")
@@ -248,6 +273,7 @@ class DraftOutcome:
     rejected: int = 0
     verifier_ran: bool = False
     searches: list[str] = field(default_factory=list)
+    timings: dict[str, float] = field(default_factory=dict)
 
 
 async def run_draft(
@@ -285,4 +311,5 @@ async def run_draft(
         rejected=final.get("rejected", 0),
         verifier_ran=final.get("verdicts") is not None,
         searches=run.queries,
+        timings=dict(final.get("timings") or {}),
     )

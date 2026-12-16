@@ -29,6 +29,7 @@ import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
+from careplan_ai.agents.care_plan.plan_wording import directive, wording_feedback, wording_warnings
 from careplan_ai.agents.care_plan.schemas import (
     ActionCard,
     CardOrigin,
@@ -93,7 +94,7 @@ _NOT_CARE = re.compile(
 # A sentence whose own instruction is paperwork ("Staff should document that ..."), as opposed to
 # care that also mentions recording ("Staff should help Cathy eat and document that ...").
 _PAPERWORK_LEAD = re.compile(
-    r"^\s*(?:staff\s+(?:should|must|will|to)\s+)?(?:document|note|record|log|file)\b",
+    r"^\s*(?:staff\s+(?:(?:should|must|will|to)\s+)?)?(?:document|note|record|log|file)\b",
     re.IGNORECASE,
 )
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -521,7 +522,7 @@ def strip_reason(text: str) -> str:
 # is used. Only when the action itself is arranging or ordering - "help Cathy get dressed as
 # agreed" is care.
 _EQUIPMENT_STATUS = re.compile(
-    r"^\s*(?:staff\s+should\s+)?(?:arrange|request|order|obtain)\b[^.]*"
+    r"^\s*(?:staff\s+(?:(?:should|will)\s+)?)?(?:arrange|request|order|obtain)\b[^.]*"
     r"\bas\s+(?:requested|discussed|agreed)\s*[.!]?\s*$",
     re.IGNORECASE,
 )
@@ -637,6 +638,8 @@ class ValidationResult:
     unsupported_count: int
     copied_count: int = 0
     missing_detail_count: int = 0
+    # OPENCARE-141: lines that read as advice or give no frequency (shown with a warning).
+    wording_count: int = 0
     patterns: list[Pattern] = field(default_factory=list)
     # Every problem in plain words, for the care plan agent to fix on revision.
     problems: list[str] = field(default_factory=list)
@@ -658,6 +661,7 @@ class ValidationResult:
             + 3 * self.copied_count
             + 2 * self.backfilled_count
             + self.missing_detail_count
+            + self.wording_count
         )
 
 
@@ -949,8 +953,9 @@ def validate_draft(
             required.add(source.id)
         elif source.is_note and _required_note(source, note_kinds.get(source.id)):
             required.add(source.id)
-        elif source.source_type == SourceType.CARE_STANDARD:
+        elif source.source_type == SourceType.CARE_STANDARD and not source.supporting:
             # OPENCARE-99: each step of the care standard the recorded score calls for.
+            # OPENCARE-141: "how often" steps are supporting - a frequency to use, not required.
             required.add(source.id)
 
     # --- actions ---
@@ -970,7 +975,7 @@ def validate_draft(
         if e.is_note or e.source_type in (SourceType.OBSERVATION, SourceType.OBSERVATION_SUMMARY)
     ]
     cards: list[ActionCard] = []
-    dropped = copied = unsupported_count = missing_count = 0
+    dropped = copied = unsupported_count = missing_count = wording_count = 0
     for index, action in enumerate(draft.actions):
         cited = _dedupe(action.evidence_ids)
         ids = [i for i in cited if i in by_id and i not in superseded]
@@ -1159,6 +1164,13 @@ def validate_draft(
                     "words; the answer stays in the cited evidence."
                 )
 
+        # OPENCARE-141: a plan, not advice. "Staff should <verb>" just loses the advice word;
+        # anything else is sent back, and shown to staff with a warning if it still fails.
+        text = directive(text)
+        wording = wording_warnings(text, action=True)
+        wording_count += len(wording)
+        problems += wording_feedback("Action", text, wording)
+
         sources = [by_id[i].text for i in ids] + [by_id[i].label for i in ids] + context_sources
         warnings = detail_warnings(text, sources)
         unsupported_count += len(warnings)
@@ -1195,11 +1207,14 @@ def validate_draft(
             outcome_warnings = detail_warnings(outcome_text, outcome_sources)
             unsupported_count += len(outcome_warnings)
             problems += [f"Outcome \"{outcome_text[:80]}\": {w}" for w in outcome_warnings]
+            outcome_wording = wording_warnings(outcome_text, action=False)
+            wording_count += len(outcome_wording)
+            problems += wording_feedback("Outcome", outcome_text, outcome_wording)
             outcome = Suggestion(
                 text=outcome_text,
                 original_text=outcome_text,
                 evidence_ids=outcome_ids,
-                warnings=outcome_warnings,
+                warnings=outcome_warnings + outcome_wording,
                 confidence=confidence_for(outcome_ids, by_id, outcome_warnings),
             )
 
@@ -1218,7 +1233,7 @@ def validate_draft(
                 original_text=text,
                 evidence_ids=ids,
                 risk_evidence_ids=[i for i in ids if i in risk_ids],
-                warnings=warnings,
+                warnings=warnings + wording,
                 possibly_missing=missing,
                 confidence=confidence_for(ids, by_id, warnings),
                 outcome=outcome,
@@ -1277,6 +1292,9 @@ def validate_draft(
                     text=source.text,
                     original_text=source.text,
                     evidence_ids=[source.id],
+                    # OPENCARE-141: never reworded - staff are told if it reads as advice. It
+                    # states no care to give, so no frequency is asked of it.
+                    warnings=wording_warnings(source.text, action=False),
                     confidence=Confidence.MEDIUM,
                     verification="source_text",
                 )
@@ -1304,6 +1322,7 @@ def validate_draft(
                 text=text,
                 original_text=text,
                 evidence_ids=[source.id],
+                warnings=wording_warnings(text, action=True),
                 confidence=Confidence.MEDIUM,
                 verification="source_text",
             )
@@ -1341,6 +1360,7 @@ def validate_draft(
         unsupported_count=unsupported_count,
         copied_count=copied,
         missing_detail_count=missing_count,
+        wording_count=wording_count,
         patterns=validate_patterns(draft.patterns, evidence, resident_name=resident_name),
         problems=problems,
         not_carried=not_carried,

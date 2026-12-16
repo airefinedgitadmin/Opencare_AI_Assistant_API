@@ -36,10 +36,10 @@ def _draft(**overrides: object) -> DraftPlanOut:
         "note_classes": [NoteClassOut(evidence_id="R1", kind="new_requirement")],
         "not_used": [NotUsedOut(evidence_id="P1", superseded_by="R1", reason="Needs help now")],
         "actions": [
-            ActionOut(text="Staff should support Cathy with her dentures.",
+            ActionOut(text="Staff support Cathy with her dentures every morning and every night.",
                       evidence_ids=["A1"], outcome_text="Cathy keeps using her dentures.",
                       outcome_evidence_ids=["A1"]),
-            ActionOut(text="Staff should prompt Cathy with oral hygiene and assist when needed.",
+            ActionOut(text="Staff prompt Cathy with oral hygiene and assist when needed.",
                       evidence_ids=["A2", "P2", "R1"],
                       outcome_text="Cathy's mouth is kept clean.", outcome_evidence_ids=["A2"]),
         ],
@@ -56,7 +56,7 @@ def test_clean_draft_passes_with_no_backfill() -> None:
     assert result.backfilled_count == 0
     # The only problem - in words the care plan agent can fix on revision.
     assert result.problems == [
-        'Action "Staff should prompt Cathy with oral hygiene and assist when needed." '
+        'Action "Staff prompt Cathy with oral hygiene and assist when needed." '
         "leaves out details of [A2]: plaque"
     ]
     # Assessment + previous plan + review note behind S2 -> high confidence.
@@ -80,9 +80,9 @@ def test_observations_support_actions_but_are_never_required_or_superseding() ->
                RiskFlagOut(evidence_id="A2", reason="Some plaque"),
                RiskFlagOut(evidence_id="V1", reason="Sore gums")],
         actions=[
-            ActionOut(text="Staff should support Cathy with her dentures and her sore gums.",
+            ActionOut(text="Staff support Cathy with her dentures and her sore gums.",
                       evidence_ids=["A1", "V1"], outcome_text="", outcome_evidence_ids=[]),
-            ActionOut(text="Staff should prompt Cathy with oral hygiene to reduce plaque and "
+            ActionOut(text="Staff prompt Cathy with oral hygiene to reduce plaque and "
                            "assist when needed.",
                       evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
         ],
@@ -110,11 +110,11 @@ def test_a_supporting_reading_never_drives_an_action_on_its_own() -> None:
     supporting = EvidenceItem(id="V2", source_type=SourceType.OBSERVATION, label="Fluid Chart",
                               text="Drink: Water; Amount (ml): 50", supporting=True)
     draft = _draft(actions=[
-        ActionOut(text="Staff should encourage Cathy to drink more water.",
+        ActionOut(text="Staff encourage Cathy to drink more water.",
                   evidence_ids=["V2"], outcome_text="", outcome_evidence_ids=[]),
-        ActionOut(text="Staff should support Cathy with her dentures.",
+        ActionOut(text="Staff support Cathy with her dentures.",
                   evidence_ids=["A1", "V2"], outcome_text="", outcome_evidence_ids=[]),
-        ActionOut(text="Staff should prompt Cathy with oral hygiene to reduce plaque and "
+        ActionOut(text="Staff prompt Cathy with oral hygiene to reduce plaque and "
                        "assist when needed.",
                   evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
     ])
@@ -122,7 +122,7 @@ def test_a_supporting_reading_never_drives_an_action_on_its_own() -> None:
     result = validate_draft([*EVIDENCE, supporting], draft, resident_name="Cathy")
 
     texts = [c.text for c in result.cards]
-    assert "Staff should encourage Cathy to drink more water." not in texts
+    assert "Staff encourage Cathy to drink more water." not in texts
     assert any("cites only supporting readings (V2)" in p for p in result.problems)
     # Alongside other evidence, a supporting reading is fine.
     assert result.cards[0].evidence_ids == ["A1", "V2"]
@@ -131,11 +131,11 @@ def test_a_supporting_reading_never_drives_an_action_on_its_own() -> None:
 def test_invented_ids_are_discarded_and_unsupported_actions_dropped() -> None:
     draft = _draft(
         actions=[
-            ActionOut(text="Staff should support Cathy with her dentures.",
+            ActionOut(text="Staff support Cathy with her dentures.",
                       evidence_ids=["A1", "X9"], outcome_text="", outcome_evidence_ids=[]),
-            ActionOut(text="Staff should use a hoist for all transfers.",
+            ActionOut(text="Staff use a hoist for all transfers.",
                       evidence_ids=["Z1"], outcome_text="", outcome_evidence_ids=[]),
-            ActionOut(text="Staff should prompt oral hygiene and assist.",
+            ActionOut(text="Staff prompt oral hygiene and assist.",
                       evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
         ]
     )
@@ -143,7 +143,7 @@ def test_invented_ids_are_discarded_and_unsupported_actions_dropped() -> None:
     result = validate_draft(EVIDENCE, draft, resident_name="Cathy")
 
     texts = [c.text for c in result.cards]
-    assert "Staff should use a hoist for all transfers." not in texts  # no real source
+    assert "Staff use a hoist for all transfers." not in texts  # no real source
     assert result.cards[0].evidence_ids == ["A1"]  # invented X9 removed
     assert result.dropped_action_count == 1
     assert result.invalid_reference_count == 2
@@ -155,7 +155,7 @@ def test_missed_items_are_added_back_word_for_word() -> None:
     # The model forgot the oral-cleanliness risk, P2 and the review note.
     draft = _draft(
         actions=[
-            ActionOut(text="Staff should support Cathy with her dentures.",
+            ActionOut(text="Staff support Cathy with her dentures.",
                       evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
         ]
     )
@@ -176,9 +176,9 @@ def test_missed_items_are_added_back_word_for_word() -> None:
 def test_superseded_previous_action_is_not_required_or_citable() -> None:
     draft = _draft(
         actions=[
-            ActionOut(text="Staff should support Cathy with her dentures.",
+            ActionOut(text="Staff support Cathy with her dentures.",
                       evidence_ids=["A1", "P1"], outcome_text="", outcome_evidence_ids=[]),
-            ActionOut(text="Staff should prompt oral hygiene and assist.",
+            ActionOut(text="Staff prompt oral hygiene and assist.",
                       evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
         ]
     )
@@ -204,9 +204,9 @@ def test_supersession_must_point_at_a_real_review_note() -> None:
 def test_numbers_not_in_sources_are_flagged() -> None:
     draft = _draft(
         actions=[
-            ActionOut(text="Staff should check Cathy's dentures 3 times a day.",
+            ActionOut(text="Staff check Cathy's dentures 3 times a day.",
                       evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
-            ActionOut(text="Staff should prompt oral hygiene and assist.",
+            ActionOut(text="Staff prompt oral hygiene and assist.",
                       evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
         ]
     )
@@ -231,9 +231,9 @@ def test_unclassified_review_note_counts_as_a_requirement() -> None:
     draft = _draft(
         note_classes=[],
         actions=[
-            ActionOut(text="Staff should support Cathy with her dentures.",
+            ActionOut(text="Staff support Cathy with her dentures.",
                       evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
-            ActionOut(text="Staff should prompt Cathy with oral hygiene.",
+            ActionOut(text="Staff prompt Cathy with oral hygiene.",
                       evidence_ids=["A2", "P2"], outcome_text="", outcome_evidence_ids=[]),
         ],
     )
@@ -297,7 +297,7 @@ def test_details_dropped_while_combining_are_listed_on_the_card() -> None:
     draft = DraftPlanOut(
         risks=[], note_classes=[NoteClassOut(evidence_id="R1", kind="new_requirement")],
         not_used=[],
-        actions=[ActionOut(text="Staff should prompt Cathy with her dentures and oral hygiene.",
+        actions=[ActionOut(text="Staff prompt Cathy with her dentures and oral hygiene.",
                            evidence_ids=["P1", "R1"], outcome_text="",
                            outcome_evidence_ids=[])],
     )
@@ -314,9 +314,9 @@ def test_details_dropped_while_combining_are_listed_on_the_card() -> None:
 
 def test_names_not_in_sources_are_flagged() -> None:
     draft = _draft(actions=[
-        ActionOut(text="Staff should support Cathy and tell Dr Patel about her dentures.",
+        ActionOut(text="Staff support Cathy and tell Dr Patel about her dentures each week.",
                   evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
-        ActionOut(text="Staff should prompt oral hygiene and assist.",
+        ActionOut(text="Staff prompt oral hygiene and assist every morning.",
                   evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
     ])
 
@@ -328,9 +328,9 @@ def test_names_not_in_sources_are_flagged() -> None:
 
 def test_possessive_names_with_either_apostrophe_are_recognised() -> None:
     draft = _draft(actions=[
-        ActionOut(text="Staff should look after Cathyâ€™s dentures and Cathy's mouth.",
+        ActionOut(text="Staff look after Cathyâ€™s dentures and Cathy's mouth.",
                   evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
-        ActionOut(text="Staff should prompt oral hygiene and assist.",
+        ActionOut(text="Staff prompt oral hygiene and assist.",
                   evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
     ])
 
@@ -342,7 +342,7 @@ def test_possessive_names_with_either_apostrophe_are_recognised() -> None:
 # --- style examples (OPENCARE-51) ---
 
 HOIST_EXAMPLE = (
-    "Action:\n[Resident] uses a hoist for all transfers. Staff should encourage [Resident] "
+    "Action:\n[Resident] uses a hoist for all transfers. Staff encourage [Resident] "
     "to remain independent and promote dignity at all times."
 )
 
@@ -351,9 +351,9 @@ def test_story_scenario_detail_borrowed_from_an_example_is_dropped() -> None:
     # "Given an example from another resident mentions 'uses a hoist' and this
     # resident's sources do not mention a hoist, the draft does not mention a hoist."
     draft = _draft(actions=[
-        ActionOut(text="Staff should support Cathy with her dentures, using a hoist.",
+        ActionOut(text="Staff support Cathy with her dentures, using a hoist.",
                   evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
-        ActionOut(text="Staff should encourage Cathy to promote her dignity and independence "
+        ActionOut(text="Staff encourage Cathy to promote her dignity and independence "
                        "with oral hygiene, assisting when needed.",
                   evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
     ])
@@ -365,7 +365,7 @@ def test_story_scenario_detail_borrowed_from_an_example_is_dropped() -> None:
     assert result.copied_count == 1
     # Style words lent by the example are fine. OPENCARE-114: the dropped card's flagged answer
     # is not pasted back as an action - it stays a risk no card covers ("Not covered").
-    assert result.cards[0].text.startswith("Staff should encourage Cathy")
+    assert result.cards[0].text.startswith("Staff encourage Cathy")
     assert not any("A1" in c.risk_evidence_ids for c in result.cards)
     assert "A1" in {r.evidence_id for r in result.risks}
     assert any("only a STYLE EXAMPLE contains (hoist)" in p for p in result.problems)
@@ -376,9 +376,9 @@ def test_a_detail_the_resident_also_has_is_not_treated_as_borrowed() -> None:
                               text="Cathy was moved with the hoist today.",
                               linked_to_pathway=False)
     draft = _draft(actions=[
-        ActionOut(text="Staff should support Cathy with her dentures, using a hoist.",
+        ActionOut(text="Staff support Cathy with her dentures, using a hoist.",
                   evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
-        ActionOut(text="Staff should prompt oral hygiene and assist.",
+        ActionOut(text="Staff prompt oral hygiene and assist.",
                   evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
     ])
 
@@ -390,9 +390,9 @@ def test_a_detail_the_resident_also_has_is_not_treated_as_borrowed() -> None:
 
 def test_placeholders_from_examples_never_reach_a_suggestion() -> None:
     draft = _draft(actions=[
-        ActionOut(text="Staff should support [Resident] with her dentures.",
+        ActionOut(text="Staff support [Resident] with her dentures.",
                   evidence_ids=["A1"], outcome_text="", outcome_evidence_ids=[]),
-        ActionOut(text="Staff should prompt oral hygiene and assist.",
+        ActionOut(text="Staff prompt oral hygiene and assist.",
                   evidence_ids=["A2", "P2", "R1"], outcome_text="", outcome_evidence_ids=[]),
     ])
 
@@ -405,10 +405,10 @@ def test_placeholders_from_examples_never_reach_a_suggestion() -> None:
 def test_action_pointing_at_the_records_is_dropped() -> None:
     draft = _draft(
         actions=[
-            ActionOut(text="Staff should support Cathy with her dentures.", evidence_ids=["A1"]),
-            ActionOut(text="Staff should prompt Cathy with oral hygiene, plaque and assist.",
+            ActionOut(text="Staff support Cathy with her dentures.", evidence_ids=["A1"]),
+            ActionOut(text="Staff prompt Cathy with oral hygiene, plaque and assist.",
                       evidence_ids=["A2", "R1"]),
-            ActionOut(text="Staff should follow the previous care plan item: She needs prompting.",
+            ActionOut(text="Staff follow the previous care plan item: She needs prompting.",
                       evidence_ids=["P2"]),
         ]
     )
@@ -423,8 +423,8 @@ def test_action_pointing_at_the_records_is_dropped() -> None:
 def test_carried_over_item_is_shown_as_written_without_a_problem() -> None:
     draft = _draft(
         actions=[
-            ActionOut(text="Staff should support Cathy with her dentures.", evidence_ids=["A1"]),
-            ActionOut(text="Staff should assist Cathy with oral hygiene and plaque.",
+            ActionOut(text="Staff support Cathy with her dentures.", evidence_ids=["A1"]),
+            ActionOut(text="Staff assist Cathy with oral hygiene and plaque.",
                       evidence_ids=["A2", "R1"]),
         ],
         carry_over=["P2", "A1"],  # A1 isn't a previous care plan item

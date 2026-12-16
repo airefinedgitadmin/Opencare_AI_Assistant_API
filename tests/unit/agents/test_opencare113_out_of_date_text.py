@@ -48,9 +48,9 @@ RAB = [
 @pytest.mark.parametrize("run", [1, 2, 3])
 def test_rab_choking_no_action_mentions_cutting_food_normal_diet_or_thin_fluids(run: int) -> None:
     draft = _draft(
-        [("Staff should give assistance with food cutting or preparing prior to consuming at "
+        [("Staff give assistance with food cutting or preparing prior to consuming at "
           "mealtimes, including cutting up his meat.", ["P2", "N1"]),
-         ("Staff should give Rab IDDSI Level 5 minced and moist food and Level 2 mildly thick "
+         ("Staff give Rab IDDSI Level 5 minced and moist food and Level 2 mildly thick "
           "fluids.", ["N1"])],
         note_classes=[NoteClassOut(evidence_id="N1", kind="new_requirement")],
         # As on the retest: the model put only the first line under Not used.
@@ -124,7 +124,7 @@ WILLIE_WATERLOW = [
 def test_willie_waterlow_skin_is_intact_is_never_an_action() -> None:
     draft = _draft(
         [("Willie's skin is intact.", ["P1"]),
-         ("Staff should help Willie change position every 2 hours.", ["R1"])],
+         ("Staff help Willie change position every 2 hours.", ["R1"])],
         note_classes=[NoteClassOut(evidence_id="R1", kind="new_requirement")],
         not_used=[NotUsedOut(evidence_id="P2", superseded_by="R1", reason="Now every 2 hours.")],
     )
@@ -132,7 +132,7 @@ def test_willie_waterlow_skin_is_intact_is_never_an_action() -> None:
     result = validate_draft(WILLIE_WATERLOW, draft, resident_name="Willie", pathway="Waterlow")
 
     assert [c.text for c in result.cards] == [
-        "Staff should help Willie change position every 2 hours."]
+        "Staff help Willie change position every 2 hours."]
     assert any("describes the resident" in p for p in result.problems)
     # Not pasted back either: listed for staff.
     assert result.not_actions == ["Willie's skin is intact."]
@@ -149,9 +149,9 @@ AGNES = [
 
 def test_agnes_falls_walks_independently_never_appears_in_an_action() -> None:
     draft = _draft(
-        [("Staff should walk with Agnes to the bathroom at night; she walks independently with "
+        [("Staff walk with Agnes to the bathroom at night; she walks independently with "
           "her walker during the day.", ["R1"]),
-         ("Staff should walk with Agnes to the bathroom at night.", ["R1"])],
+         ("Staff walk with Agnes to the bathroom at night.", ["R1"])],
         note_classes=[NoteClassOut(evidence_id="R1", kind="new_requirement")],
         not_used=[NotUsedOut(evidence_id="P1", superseded_by="R1",
                              reason="No longer safe to walk alone at night.")],
@@ -161,12 +161,12 @@ def test_agnes_falls_walks_independently_never_appears_in_an_action() -> None:
 
     assert not any("walks independently" in c.text for c in result.cards)
     assert [c.text for c in result.cards] == [
-        "Staff should walk with Agnes to the bathroom at night."]
+        "Staff walk with Agnes to the bathroom at night."]
 
 
 def test_any_line_under_not_used_never_appears_in_actions() -> None:
     draft = _draft(
-        [("Staff should walk with Agnes to the bathroom at night.", ["R1"])],
+        [("Staff walk with Agnes to the bathroom at night.", ["R1"])],
         note_classes=[NoteClassOut(evidence_id="R1", kind="new_requirement")],
         not_used=[NotUsedOut(evidence_id="P1", superseded_by="R1", reason="Not safe alone.")],
     )

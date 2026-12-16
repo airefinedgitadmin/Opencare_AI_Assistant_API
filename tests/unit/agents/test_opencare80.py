@@ -76,7 +76,7 @@ def test_draft_rules_keep_the_pathway_and_use_its_charts_and_score() -> None:
 
 def test_outcome_rules_cover_every_pathway() -> None:
     assert "RESULT for the resident, not a staff task" in OUTCOME_SYSTEM_PROMPT
-    assert "checkable at the next review" in OUTCOME_SYSTEM_PROMPT
+    assert "checkable by the review date" in OUTCOME_SYSTEM_PROMPT
     assert "never invent a" in OUTCOME_SYSTEM_PROMPT
     for pathway in ["MUST", "Diet and Fluid Notification", "Choking Risk", "Falls", "Oral Health",
                     "Waterlow", "Skin Integrity", "Wound Care", "Bladder and Bowel", "Stoma Care",
