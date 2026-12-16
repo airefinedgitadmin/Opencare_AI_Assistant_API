@@ -6,6 +6,7 @@ redraft    reword ONE card from the same evidence; nothing else changes
 finalize   after the backend saves the care plan: store the per-statement trace
 """
 
+import time
 import uuid
 
 from careplan_ai.agents.care_plan import llm
@@ -14,6 +15,13 @@ from careplan_ai.agents.care_plan.evidence import (
     unanswered_questions,
 )
 from careplan_ai.agents.care_plan.graph import run_draft
+from careplan_ai.agents.care_plan.plan_wording import (
+    advice_words,
+    directive,
+    evidence_warnings,
+    is_wording_warning,
+    wording_warnings,
+)
 from careplan_ai.agents.care_plan.prompts import outcome_wording
 from careplan_ai.agents.care_plan.read import NOT_RELEVANT
 from careplan_ai.agents.care_plan.schemas import (
@@ -109,23 +117,34 @@ def _notices(
 def coverage_notice(
     evidence: list[EvidenceItem], screened: list[ScreenedRecord], omitted: list[str]
 ) -> str:
-    """How much of the resident's record the AI read - every draft says so."""
-    total = len(evidence)
+    """How much of the resident's record Open Care Buddy read - every draft says so.
+    OPENCARE-141: staff see "Open Care Buddy", not "AI"; and care standard steps are not the
+    resident's records, so they are not counted."""
+    total = sum(1 for e in evidence if e.source_type != SourceType.CARE_STANDARD)
     if omitted:
         return (
-            f"The AI could not read {len(omitted)} of {total} records - check them "
+            f"Open Care Buddy could not read {len(omitted)} of {total} records - check them "
             "yourself before saving."
         )
     not_relevant = sum(1 for s in screened if s.kind == NOT_RELEVANT)
     read = "the one record" if total == 1 else f"all {total} records"
-    return f"The AI read {read}." + (
+    return f"Open Care Buddy read {read}." + (
         f" {not_relevant} of them have nothing for this pathway." if not_relevant else ""
     )
 
 
+def _seconds_since(started: float) -> float:
+    return round(time.perf_counter() - started, 3)
+
+
 async def start_session(request: StartSessionRequest) -> SessionView:
+    # OPENCARE-141: every step of a draft is timed and logged ("care_plan_draft_timings"), so the
+    # slowest one can be found. The records themselves are loaded from the database by the Java
+    # service before this call (it logs that time); here they are turned into evidence.
+    started = time.perf_counter()
     dropped: set[str] = set()
     evidence = build_evidence(request, dropped)
+    evidence_seconds = _seconds_since(started)
     if not evidence and not unanswered_questions(request) and not dropped:
         raise InvalidRequestError(
             "No evidence to draft from - send the assessment, a previous care plan or a note"
@@ -152,12 +171,14 @@ async def start_session(request: StartSessionRequest) -> SessionView:
         logger.info("care_plan_session_not_drafted", session_id=session.session_id)
         return SessionView.of(session)
 
+    draft_started = time.perf_counter()
     outcome = await run_draft(
         resident_name=request.resident_name,
         pathway=request.pathway,
         organisation_id=request.organisation_id,
         evidence=evidence,
     )
+    draft_seconds = _seconds_since(draft_started)
     result = outcome.result
     session = CarePlanSession(
         session_id=str(uuid.uuid4()),
@@ -201,6 +222,16 @@ async def start_session(request: StartSessionRequest) -> SessionView:
         ),
     )
     await get_session_store().save_session(session)
+    logger.info(
+        "care_plan_draft_timings",
+        session_id=session.session_id,
+        pathway=request.pathway,
+        evidence_items=len(evidence),
+        build_evidence_seconds=evidence_seconds,
+        **{f"{step}_seconds": seconds for step, seconds in outcome.timings.items()},
+        draft_seconds=draft_seconds,
+        total_seconds=_seconds_since(started),
+    )
     logger.info(
         "care_plan_session_started",
         session_id=session.session_id,
@@ -328,10 +359,13 @@ async def write_outcomes(
     staff have added, when staff open the Outcome field - one call for all of
     them, then the same code checks and the verifier agent as everything else.
     A rejected outcome is simply not offered."""
+    started = time.perf_counter()
     session = await _load_open(session_id, evidence)
     cards = [c for c in session.cards if c.id in set(outcomes_to_write(session))]
     if not cards:
         return SessionView.of(session)
+    # OPENCARE-141: time in the outcome model and the verifier, logged with the total.
+    step_seconds = {"write": 0.0, "verify": 0.0}
 
     by_id = {e.id: e for e in session.evidence}
     # Previous outcomes for this pathway are useful wording for the new goal.
@@ -370,6 +404,7 @@ async def write_outcomes(
         """Write -> code checks -> verifier, for these cards. One outcome per need, not per
         action: each sits under the action it measures most directly (`ref`), and an action
         that only supports another outcome gets none. `taken`: outcome texts already kept."""
+        write_started = time.perf_counter()
         out = await llm.write_outcomes(
             resident_name=session.resident_name,
             actions=[(c.id, c.text, quotes[c.id]) for c in todo],
@@ -378,6 +413,7 @@ async def write_outcomes(
             pathway=session.pathway,
             risks=risks_for_these,
         )
+        step_seconds["write"] += time.perf_counter() - write_started
         in_todo = [c.id for c in todo]
         # On a rewrite only the rejected outcomes are replaced; the rest is context.
         leads = set(feedback) or set(in_todo)
@@ -410,11 +446,13 @@ async def write_outcomes(
             seen.add(_normalise(text))
             kept_texts.append(text)
             links[lead] = refs
+            # OPENCARE-141: an outcome never reads as advice ("may", "should") - see below.
             drafts[lead] = Suggestion(text=text, original_text=text, evidence_ids=ids,
-                                      warnings=warnings,
+                                      warnings=warnings + wording_warnings(text, action=False),
                                       confidence=confidence_for(ids, by_id, warnings))
         if not drafts or not get_settings().agent_verify:
             return drafts, None
+        verify_started = time.perf_counter()
         try:
             verified = await llm.verify_statements(
                 resident_name=session.resident_name,
@@ -424,6 +462,8 @@ async def write_outcomes(
         except Exception as exc:  # noqa: BLE001 - mark not verified rather than fail
             logger.warning("care_plan_outcome_verifier_failed", error=type(exc).__name__)
             return drafts, None
+        finally:
+            step_seconds["verify"] += time.perf_counter() - verify_started
         return drafts, {v.ref.strip(): v for v in verified.verdicts}
 
     def linked_quotes(lead: str) -> list[EvidenceItem]:
@@ -445,6 +485,13 @@ async def write_outcomes(
         if verdicts and c.id in drafts and f"{c.id}.outcome" in verdicts
         and verdicts[f"{c.id}.outcome"].verdict in REJECT
     }
+    # OPENCARE-141: so is an outcome that reads as advice - rewritten once; if the rewrite still
+    # does, it is offered with a warning for staff to edit.
+    for c in cards:
+        words = advice_words(drafts[c.id].text) if c.id in drafts else []
+        if words and c.id not in retry:
+            retry[c.id] = (f"{drafts[c.id].text} - reads as advice ({', '.join(words)}); state "
+                           "the result, checkable by the review date")
     if retry:
         involved = {cid for lead in retry for cid in links.get(lead, [lead])}
         kept_texts = earlier + tuple(s.text for cid, s in drafts.items() if cid not in retry)
@@ -477,7 +524,8 @@ async def write_outcomes(
             outcome.verification = "overstated"
             outcome.warnings.append(overstated_warning(verdict.reason.strip()))
         if outcome.warnings:
-            outcome.confidence = confidence_for(outcome.evidence_ids, by_id, outcome.warnings)
+            outcome.confidence = confidence_for(outcome.evidence_ids, by_id,
+                                                evidence_warnings(outcome.warnings))
         card.outcome = outcome
 
     offered = sum(1 for c in cards if c.outcome is not None)
@@ -491,6 +539,10 @@ async def write_outcomes(
     await get_session_store().save_session(session)
     logger.info("care_plan_outcomes_written", session_id=session_id, actions=len(cards),
                 offered=offered)
+    logger.info("care_plan_outcome_timings", session_id=session_id, actions=len(cards),
+                write_seconds=round(step_seconds["write"], 3),
+                verify_seconds=round(step_seconds["verify"], 3),
+                total_seconds=_seconds_since(started))
     return SessionView.of(session)
 
 
@@ -552,6 +604,8 @@ async def redraft(
         source_stems=stems(sources + [e.text for e in session.evidence]),
         example_stems=stems([e.text for e in session.style_examples]),
     )
+    if new_text and target != "outcome":
+        new_text = directive(new_text)  # OPENCARE-141: "Staff should <verb>" -> "Staff <verb>"
     rejected = not new_text or bool(borrowed) or bool(detail_warnings(new_text, sources))
     verification = "not_verified"
     if not rejected and get_settings().agent_verify:
@@ -574,11 +628,16 @@ async def redraft(
             if w not in (REDRAFT_REJECTED_WARNING, UNSUPPORTED_NUMBER_WARNING,
                          UNSUPPORTED_NAME_WARNING, NOT_VERIFIED_WARNING)
             and not w.startswith("May say more than its sources do")
+            and not is_wording_warning(w)
         ]
+        # OPENCARE-141: the new wording is checked again - advice words, and a frequency for an
+        # action.
+        suggestion.warnings += wording_warnings(new_text, action=target != "outcome")
         suggestion.verification = verification
         if verification != "supported":
             suggestion.warnings.append(NOT_VERIFIED_WARNING)
-        suggestion.confidence = confidence_for(suggestion.evidence_ids, by_id, suggestion.warnings)
+        suggestion.confidence = confidence_for(suggestion.evidence_ids, by_id,
+                                               evidence_warnings(suggestion.warnings))
         if isinstance(suggestion, ActionCard) and suggestion.origin == CardOrigin.SOURCE_TEXT:
             suggestion.origin = CardOrigin.AI
 

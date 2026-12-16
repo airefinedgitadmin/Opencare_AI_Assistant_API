@@ -98,9 +98,9 @@ def test_a_drink_action_without_the_thickened_level_is_dropped() -> None:
                                        [("Coughs when eating", "Yes")], notes=[RAB_SLT]))
     note = next(e.id for e in evidence if e.is_note)
     draft = DraftPlanOut(risks=[], note_classes=[], not_used=[], actions=[
-        ActionOut(text="Staff should offer Rab a drink every 1-2 hours while awake.",
+        ActionOut(text="Staff offer Rab a drink every 1-2 hours while awake.",
                   evidence_ids=[note]),
-        ActionOut(text="Staff should offer Rab Level 2 mildly thick drinks every 1-2 hours.",
+        ActionOut(text="Staff offer Rab Level 2 mildly thick drinks every 1-2 hours.",
                   evidence_ids=[note]),
     ])
 
@@ -108,7 +108,7 @@ def test_a_drink_action_without_the_thickened_level_is_dropped() -> None:
                             pathway="Choking Risk Assessment")
 
     assert [c.text for c in result.cards if c.origin == "ai"] == [
-        "Staff should offer Rab Level 2 mildly thick drinks every 1-2 hours."]
+        "Staff offer Rab Level 2 mildly thick drinks every 1-2 hours."]
     assert any("does not say they are mildly thick" in p for p in result.problems)
 
 
@@ -207,7 +207,7 @@ def test_a_step_cites_its_reading_so_sources_show_it() -> None:
     step = next(s for s in _standards(evidence) if s.label.startswith("TPR"))
     answer = next(e.id for e in evidence if e.source_type == SourceType.ASSESSMENT)
     draft = DraftPlanOut(risks=[], note_classes=[], not_used=[], actions=[
-        ActionOut(text="Staff should help Kate sit for a moment before standing, and check her "
+        ActionOut(text="Staff help Kate sit for a moment before standing, and check her "
                        "lying and standing blood pressure.", evidence_ids=[step.id, answer])])
 
     result = validate_draft(evidence, draft, resident_name="Kate", pathway="Falls Assessment")

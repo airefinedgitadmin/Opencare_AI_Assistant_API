@@ -161,11 +161,11 @@ def test_the_food_chart_is_read_with_each_meal() -> None:
 
 def test_the_reported_draft_is_caught_on_every_point() -> None:
     result = _check(
-        ("Staff should offer Agnes small portions with sweet options as she prefers these; a "
+        ("Staff offer Agnes small portions with sweet options as she prefers these; a "
          "dietitian referral has been requested and she has a poor appetite reported to the GP.",
          [*NURSING, *CARER]),
-        ("Staff should offer Agnes small portions and sweet foods such as rice pudding.", CARER),
-        ("Staff should encourage Agnes to drink regularly to work towards 1500 ml.", FLUID),
+        ("Staff offer Agnes small portions and sweet foods such as rice pudding.", CARER),
+        ("Staff encourage Agnes to drink regularly to work towards 1500 ml.", FLUID),
     )
     kinds = _kinds(result.problems)
     assert {"reason", "status", "same need", "uncovered", "chart not used"} <= kinds
@@ -177,21 +177,21 @@ def test_the_reported_draft_is_caught_on_every_point() -> None:
     assert any("Food" in line for line in result.not_covered)
     # Staff are offered the care without the reason or the status.
     first = result.cards[0].text
-    assert first == "Staff should offer Agnes small portions with sweet options."
+    assert first == "Staff offer Agnes small portions with sweet options."
 
 
 def test_the_expected_draft_passes_clean() -> None:
     result = _check(
-        ("Staff should weigh Agnes weekly on the same scales.", [K["Weigh:Agnes"], *SCORE]),
-        ("Staff should offer Agnes a fortified diet in small portions, including the sweet foods "
+        ("Staff weigh Agnes weekly on the same scales.", [K["Weigh:Agnes"], *SCORE]),
+        ("Staff offer Agnes a fortified diet in small portions, including the sweet foods "
          "she likes such as rice pudding and milky tea with one sugar.", [*NURSING, *CARER, *FOOD]),
-        ("Staff should offer Agnes a drink every 1-2 hours while awake to reach 1500 ml a day.",
+        ("Staff offer Agnes a drink every 1-2 hours while awake to reach 1500 ml a day.",
          [K["Offer:Agnes"], *FLUID]),
-        ("Staff should record everything Agnes eats and drinks on the Food and Fluid charts.",
+        ("Staff record everything Agnes eats and drinks on the Food and Fluid charts.",
          [K["Record:everything"], *FOOD, *FLUID]),
-        ("Staff should rescreen MUST monthly, or sooner if Agnes's weight drops.",
+        ("Staff rescreen MUST monthly, or sooner if Agnes's weight drops.",
          [K["Rescreen:MUST"], *SCORE]),
-        ("Staff should follow up the dietitian referral, and tell the nurse or GP if Agnes's "
+        ("Staff follow up the dietitian referral, and tell the nurse or GP if Agnes's "
          "weight keeps falling or she eats less than half of each meal for 3 days.",
          [K["Tell:the"], *NURSING, *SCORE]),
     )
@@ -282,12 +282,12 @@ def test_a_question_that_is_not_the_must_risk_never_sets_the_band() -> None:
 def test_care_after_a_semicolon_is_not_taken_for_a_status() -> None:
     from careplan_ai.agents.care_plan.validation import _STATUS_TAIL
     assert not _STATUS_TAIL.search(
-        "Staff should give her medicines as prescribed; if a new medicine has been started, "
+        "Staff give her medicines as prescribed; if a new medicine has been started, "
         "check with the nurse.")
     assert not _STATUS_TAIL.search(
-        "Staff should support Agnes at meals; check whether the referral has been made.")
+        "Staff support Agnes at meals; check whether the referral has been made.")
     assert _STATUS_TAIL.search(
-        "Staff should offer small portions; a dietitian referral has been requested.")
+        "Staff offer small portions; a dietitian referral has been requested.")
 
 
 def test_keeping_a_record_of_a_result_is_not_a_record_standing_in_for_it() -> None:

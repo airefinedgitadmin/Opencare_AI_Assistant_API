@@ -117,6 +117,16 @@ class Settings(BaseSettings):
     # The verifier agent checks every AI statement against its cited quotes.
     # Off = statements are marked "not verified" (only for when quota is short).
     agent_verify: bool = True
+    # OPENCARE-141: words that make a care plan line read as advice, not a plan. A line using one
+    # is sent back to be rewritten once; if it still uses one, staff see a warning to edit it.
+    careplan_banned_words: list[str] = Field(
+        default_factory=lambda: [
+            "should", "would", "could", "might", "may", "maybe", "can", "consider", "try to",
+        ]
+    )
+    # OPENCARE-141: every action says how often or when; one that doesn't is sent back once,
+    # then shown with a warning. Off = no frequency check.
+    careplan_require_frequency: bool = True
     # On a 429, wait as long as Azure's Retry-After asks, up to this.
     agent_rate_limit_max_wait_seconds: float = 20.0
     # Reader agents: every record that doesn't fit the care plan agent's pack

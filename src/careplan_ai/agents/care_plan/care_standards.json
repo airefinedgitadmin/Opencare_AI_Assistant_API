@@ -115,5 +115,40 @@
       "finding": "lower blood pressure on standing",
       "step": "Help {name} sit for a moment before standing, and check {name}'s lying and standing blood pressure."
     }
+    },
+  "frequencies": {
+    "_about": "OPENCARE-141: how often care is given, for pathways with no scored standard. Shown to the draft as supporting K items: used only for the frequency of care the records already call for, never required and never an action on their own. Awaiting clinical sign-off (Linda, Stobhill).",
+    "pathways": [
+      {
+        "pathway": "\\b(?:oral|mouth|dental|dentures?)\\b",
+        "label": "Oral Health care standard - how often",
+        "steps": [
+          "Clean {name}'s teeth or dentures every morning and every night.",
+          "Check {name}'s mouth for pain, sores or dryness every day during mouth care.",
+          "Take out, clean and soak {name}'s dentures every night.",
+          "Arrange a dental check for {name} at least once a year."
+        ]
+      },
+      {
+        "pathway": "\\bfall\\w*",
+        "label": "Falls care standard - how often",
+        "steps": [
+          "Check {name}'s walking aid and call bell are within reach every time {name} sits down or goes to bed.",
+          "Check {name}'s room and footwear for trip hazards every morning and every evening.",
+          "Check on {name} at least every 2 hours at night.",
+          "Review {name}'s falls risk every month, and after any fall."
+        ]
+      },
+      {
+        "pathway": "\\b(?:bladder|bowel|continence)",
+        "label": "Bladder and Bowel care standard - how often",
+        "steps": [
+          "Offer {name} help to the toilet every 2 to 3 hours while awake, and before and after meals and bed.",
+          "Check {name}'s pad at least every 4 hours, and change it whenever it is wet or soiled.",
+          "Record {name}'s bowel movements every day on the bowel chart.",
+          "Check {name}'s skin each time {name} is changed."
+        ]
+      }
+    ]
   }
 }
