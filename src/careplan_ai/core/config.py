@@ -127,6 +127,11 @@ class Settings(BaseSettings):
     # OPENCARE-141: every action says how often or when; one that doesn't is sent back once,
     # then shown with a warning. Off = no frequency check.
     careplan_require_frequency: bool = True
+    # OPENCARE-141 (retest 16/12): a plan whose only problems are "leaves out details of [id]"
+    # is not sent back to the agent - each revision took 15-50 s and rarely added those details
+    # (Falls: 24 -> 17 -> 10), so drafts ran past 2 minutes. The details still show on the card
+    # ("possibly missing") for staff. On = send it back for them too (the old behaviour).
+    careplan_revise_for_missing_details: bool = False
     # On a 429, wait as long as Azure's Retry-After asks, up to this.
     agent_rate_limit_max_wait_seconds: float = 20.0
     # Reader agents: every record that doesn't fit the care plan agent's pack

@@ -643,6 +643,10 @@ class ValidationResult:
     patterns: list[Pattern] = field(default_factory=list)
     # Every problem in plain words, for the care plan agent to fix on revision.
     problems: list[str] = field(default_factory=list)
+    # OPENCARE-141: the problems above that are only "leaves out details of [id]" - shown on the
+    # card for staff; on their own they don't send the plan back
+    # (careplan_revise_for_missing_details).
+    minor_problems: list[str] = field(default_factory=list)
     # OPENCARE-114: records (notes, chart lines) no action covers - shown to staff as notices,
     # never pasted in as actions. Uncovered flagged answers stay in `risks` ("Not covered").
     not_covered: list[str] = field(default_factory=list)
@@ -976,6 +980,7 @@ def validate_draft(
     ]
     cards: list[ActionCard] = []
     dropped = copied = unsupported_count = missing_count = wording_count = 0
+    minor: list[str] = []
     for index, action in enumerate(draft.actions):
         cited = _dedupe(action.evidence_ids)
         ids = [i for i in cited if i in by_id and i not in superseded]
@@ -1222,10 +1227,12 @@ def validate_draft(
             text, [by_id[i] for i in ids], check_ids=required | states, ignore=ignore_stems
         )
         missing_count += len(missing)
-        problems += [
+        missing_problems = [
             f"Action \"{text[:80]}\" leaves out details of [{m.evidence_id}]: {', '.join(m.words)}"
             for m in missing
         ]
+        problems += missing_problems
+        minor += missing_problems
         cards.append(
             ActionCard(
                 id="",  # numbered below
@@ -1363,6 +1370,7 @@ def validate_draft(
         wording_count=wording_count,
         patterns=validate_patterns(draft.patterns, evidence, resident_name=resident_name),
         problems=problems,
+        minor_problems=minor,
         not_carried=not_carried,
         not_covered=not_covered,
         not_actions=not_actions,

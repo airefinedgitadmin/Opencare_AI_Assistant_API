@@ -23,6 +23,7 @@ from pydantic import ValidationError
 
 from careplan_ai.agents.base.llm import ModelRole, has_fallback_model, model_for_role
 from careplan_ai.agents.care_plan import llm
+from careplan_ai.agents.care_plan.plan_wording import _setting
 from careplan_ai.agents.care_plan.prompts import format_grouped
 from careplan_ai.agents.care_plan.schemas import DraftPlanOut, EvidenceItem
 from careplan_ai.agents.care_plan.search import RecordIndex
@@ -138,7 +139,7 @@ def _submit(
     if run.best is None or result.problem_score <= run.best.problem_score:
         run.best, run.best_draft, run.best_role = result, draft, role
         run.best_model_id = model_for_role(role)[1]
-    if result.problems and run.revisions < max_revisions and not last:
+    if needs_revision(result) and run.revisions < max_revisions and not last:
         run.revisions += 1
         problems = result.problems[:_MAX_PROBLEMS_SHOWN]
         return (
@@ -147,6 +148,15 @@ def _submit(
             + "\n".join(f"- {p}" for p in problems)
         ), False
     return "Accepted.", True
+
+
+def needs_revision(result: ValidationResult) -> bool:
+    """OPENCARE-141: send the plan back only for problems worth a 15-50 s revision - not when all
+    that is left is "leaves out details of [id]" (unless careplan_revise_for_missing_details)."""
+    if _setting("careplan_revise_for_missing_details"):
+        return bool(result.problems)
+    minor = set(result.minor_problems)
+    return any(p not in minor for p in result.problems)
 
 
 def send_back(run: AgentRun, feedback: list[str]) -> None:
