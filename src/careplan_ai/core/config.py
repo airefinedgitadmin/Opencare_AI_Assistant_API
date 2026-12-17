@@ -234,6 +234,9 @@ class Settings(BaseSettings):
     buddy_agent_reader_concurrency: int = Field(default=6, ge=1)
     # Longest text kept from one record (characters) before it is read down.
     buddy_agent_item_chars: int = Field(default=800, ge=100)
+    # Largest one record may be (estimated tokens) after that: a record with long lists inside (an
+    # assessment's answers, an image) is cut to its start, so no read can go over the model's limit.
+    buddy_agent_record_tokens: int = Field(default=2_000, ge=200)
     # Tool calls the planner may ask for in one step (Java caps it too).
     buddy_agent_max_calls: int = Field(default=6, ge=1)
     # An answer about one resident gets the boxes and charts its own words and the evidence call for
