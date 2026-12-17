@@ -4,7 +4,8 @@ Prototype check 09/12/2026: the AI often left out the MUST and allergy boxes and
 prototype shows with an eating, health or observations answer. This adds them from what the answer
 itself covers and what the evidence holds - never from the question's words:
 
-- the answer is about exactly one resident (named in it, or in its tokens), and is not a task,
+- the answer is about exactly one resident (named in it, or in its tokens, or the only resident the
+  evidence holds when it names none), and is not a task,
   attention or how-to answer (those have their own cards);
 - [[allergy:<id>]] when the answer speaks of allergies or diet and the evidence holds that
   resident's Diet and Fluid Notification; [[must:<id>]] when it speaks of MUST, malnutrition or
@@ -92,6 +93,11 @@ def subject(text: str, evidence: list[dict[str, Any]]) -> tuple[str, str] | None
     residents = _residents(evidence)
     ids = {p.split(":")[-1] for p in _TOKEN.findall(text) if p.split(":")[-1].isdigit()}
     ids |= {rid for rid, name in residents.items() if _named(name, text)}
+    if not ids and len(residents) == 1:
+        # 17/12/2026: "Show Agnes's latest observations" was answered "The latest entries are from
+        # 27/11/2026." with a table - no name, so no chart. When every record is one resident's, the
+        # answer is about them.
+        ids = set(residents)
     if len(ids) != 1:
         return None
     rid = next(iter(ids))
