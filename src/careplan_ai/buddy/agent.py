@@ -37,7 +37,7 @@ from careplan_ai.buddy.agent_schemas import (
 from careplan_ai.buddy.orchestrator import guardrails, skills
 from careplan_ai.buddy.prompt import recent_history, split_answer
 from careplan_ai.buddy.service import BuddyAiUnavailable, _invoke, _text
-from careplan_ai.buddy.streaming import AI_UNAVAILABLE, gated_tokens, sse
+from careplan_ai.buddy.streaming import gated_tokens, sse, unavailable
 from careplan_ai.core.config import get_settings
 from careplan_ai.core.logging import get_logger
 
@@ -107,14 +107,33 @@ def _history(request: AgentStepRequest) -> list[BaseMessage]:
 # --- 1. evidence ---------------------------------------------------------------------------------
 
 
-def _trim(item: dict[str, Any], chars: int) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in item.items():
-        if isinstance(value, str) and len(value) > chars:
-            out[key] = value[:chars].rstrip() + " …"
-        else:
-            out[key] = value
-    return out
+def _trim(item: Any, chars: int) -> Any:
+    """Long text cut at every level - inside lists and nested records too, not just the top."""
+    if isinstance(item, str):
+        return item[:chars].rstrip() + " …" if len(item) > chars else item
+    if isinstance(item, dict):
+        return {key: _trim(value, chars) for key, value in item.items()}
+    if isinstance(item, list):
+        return [_trim(value, chars) for value in item]
+    return item
+
+
+def cap_record(item: dict[str, Any], tokens: int) -> dict[str, Any]:
+    """One record no bigger than `tokens`: its identifying fields kept, the rest cut to its start.
+    17/12/2026: one resident record of ~318,000 tokens went to the reader whole, over the model's
+    272,000 limit; every read of it was refused and the question failed after minutes of retries."""
+    if estimate_tokens(item) <= tokens:
+        return item
+    kept = {k: item[k] for k in _IDENTIFYING if k in item}
+    rest = {k: v for k, v in item.items() if k not in kept}
+    room = max(200, tokens * 4 - len(json.dumps(kept, ensure_ascii=False, default=str)))
+    text = json.dumps(rest, ensure_ascii=False, default=str)
+    logger.info("buddy_agent_record_cut", ref=item.get("ref"), tokens=estimate_tokens(item))
+    return {
+        **kept,
+        "content": text[:room].rstrip() + " …",
+        "cut": "record too long, only the start is shown",
+    }
 
 
 def flatten(new_results: list[dict[str, Any]], item_chars: int) -> list[dict[str, Any]]:
@@ -131,7 +150,9 @@ def flatten(new_results: list[dict[str, Any]], item_chars: int) -> list[dict[str
         if not items:
             out.append({"tool": name, "args": args, "found": 0, "note": result.get("note")})
             continue
-        out.extend(_trim(dict(item), item_chars) for item in items if isinstance(item, dict))
+        record_tokens = get_settings().buddy_agent_record_tokens
+        out.extend(cap_record(_trim(dict(item), item_chars), record_tokens)
+                   for item in items if isinstance(item, dict))
         if result.get("more_not_returned"):
             more = result["more_not_returned"]
             out.append({"tool": name, "args": args, "more_not_returned": more})
@@ -174,12 +195,15 @@ async def _read_chunks(
     instruction: str,
     on_progress: Progress,
     doing: str,
+    failed: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Each chunk read in parallel by the fast reader model into facts with the labels they come
-    from. A label the reader didn't get is dropped; a chunk whose read fails is kept whole."""
+    from. A label the reader didn't get is dropped; a chunk whose read fails is kept whole - put in
+    `failed` when given (so it is not read again), otherwise returned with the facts."""
     settings = get_settings()
     gate = asyncio.Semaphore(settings.buddy_agent_reader_concurrency)
     done = 0
+    unread = failed if failed is not None else []
 
     async def read(chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
         nonlocal done
@@ -194,7 +218,8 @@ async def _read_chunks(
                 picked = await invoke_structured("reader", Relevant, messages)
             except Exception:  # noqa: BLE001 - a failed read keeps its records
                 logger.warning("buddy_agent_read_failed", records=len(chunk))
-                return chunk
+                unread.extend(chunk)
+                return []
             finally:
                 done += 1
                 if on_progress and len(chunks) > 1:
@@ -213,7 +238,8 @@ async def _read_chunks(
         return out
 
     results = await asyncio.gather(*(read(c) for c in chunks))
-    return [e for result in results for e in result]
+    facts = [e for result in results for e in result]
+    return facts if failed is not None else facts + unread
 
 
 async def read_down(
@@ -226,16 +252,19 @@ async def read_down(
     level by level, keeping every label.
     Lines without a label (errors, nothing found, coverage) are kept as they are."""
     settings = get_settings()
-    labelled = [e for e in entries if labels(e)]
+    labelled = [cap_record(e, settings.buddy_agent_record_tokens) for e in entries if labels(e)]
     others = [e for e in entries if not labels(e)]
     if not labelled:
         return entries
+    # Records a read failed on are kept as they are and not read again at each combining level.
+    unread: list[dict[str, Any]] = []
     facts = await _read_chunks(
         question,
         _chunks(labelled, settings.buddy_agent_chunk_tokens),
         "Pick the records that help answer the question.",
         on_progress,
         f"Reading {len(labelled):,} records",
+        unread,
     )
     level = 0
     while (
@@ -250,8 +279,9 @@ async def read_down(
             "Combine these facts into fewer, keeping every detail that matters and every label.",
             on_progress,
             "Putting together what was found",
+            unread,
         )
-    return others + facts
+    return others + facts + unread
 
 
 async def fold(request: AgentStepRequest, on_progress: Progress = None) -> list[dict[str, Any]]:
@@ -490,7 +520,7 @@ async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
             step=request.step,
             error_type=type(exc).__name__,
         )
-        yield sse("error", AI_UNAVAILABLE)
+        yield sse("error", unavailable(exc))
         return
     if calls:
         logger.info(
@@ -528,7 +558,7 @@ async def step_events(request: AgentStepRequest) -> AsyncIterator[str]:
             step=request.step,
             error_type=type(exc).__name__,
         )
-        yield sse("error", AI_UNAVAILABLE)
+        yield sse("error", unavailable(exc))
         return
     text, _ = split_answer("".join(full))
     text = await self_check.checked(text, request.request_id)

@@ -116,6 +116,12 @@ async def stream_tokens(
 AI_UNAVAILABLE = {"error": "ai_unavailable"}
 
 
+def unavailable(exc: BaseException) -> dict[str, str]:
+    """The error event with the kind of failure (e.g. TimeoutError), so the caller's log says why.
+    Only the exception's class name - never its message, which could quote records."""
+    return {**AI_UNAVAILABLE, "reason": type(exc).__name__}
+
+
 async def gated_tokens(
     messages: list[BaseMessage],
     request_id: str,
@@ -156,7 +162,7 @@ async def chat_events(request: Any) -> AsyncIterator[str]:
             request_id=request.request_id,
             error_type=type(exc).__name__,
         )
-        yield sse("error", AI_UNAVAILABLE)
+        yield sse("error", unavailable(exc))
         return
     answer, sources = split_answer("".join(full))
     done = BuddyChatResponse(

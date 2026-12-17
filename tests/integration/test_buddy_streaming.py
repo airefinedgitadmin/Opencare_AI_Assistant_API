@@ -97,7 +97,7 @@ def test_a_failure_part_way_ends_with_an_error_event(
     with TestClient(create_app()) as client:
         got = events(client.post("/buddy/chat/stream", headers=HEADERS, json=_chat_request()).text)
     assert got[0] == ("token", {"t": "Ewan"})
-    assert got[-1] == ("error", {"error": "ai_unavailable"})
+    assert got[-1] == ("error", {"error": "ai_unavailable", "reason": "RuntimeError"})
 
 
 def test_the_agent_answer_streams_after_a_progress_line(
