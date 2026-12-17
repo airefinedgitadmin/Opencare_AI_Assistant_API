@@ -170,3 +170,41 @@ def test_read_down_facts_count_when_they_name_the_resident() -> None:
     ]
     assert needing_attention(facts) == 2
 
+
+
+# 17/12/2026: "Show Agnes's latest observations" - the records came straight from the chart tools
+# (each with resident_id) and the answer was a table that never named her, so no chart was added.
+OBS_ONLY = [
+    {
+        "ref": "S1",
+        "resident_id": "81362",
+        "resident": "Agnes McPhail",
+        "chart": "TPR & BP",
+        "entry": "Temperature: 33°C; Pulse Rate: 50 bpm",
+    },
+    {
+        "ref": "S2",
+        "resident_id": "81362",
+        "resident": "Agnes McPhail",
+        "chart": "TPR & BP",
+        "entry": "Temperature: 34°C; Pulse Rate: 50 bpm",
+    },
+]
+TABLE_ANSWER = (
+    "The latest entries are from 27/11/2026.\n\n| Date | Chart | Entry |\n|---|---|---|\n"
+    "| 27/11/2026 18:41 | TPR & BP | Temperature: 33°C; Pulse Rate: 50 bpm [S1] |\n"
+    "| 27/11/2026 18:40 | TPR & BP | Temperature: 34°C; Pulse Rate: 50 bpm [S2] |"
+)
+
+
+def test_an_answer_that_names_nobody_gets_the_chart_of_the_one_resident_in_the_records() -> None:
+    assert subject(TABLE_ANSWER, OBS_ONLY) == ("81362", "Agnes McPhail")
+    out = with_companions(TABLE_ANSWER, METRICS, CARDS, OBS_ONLY)
+    assert out.endswith("[[chart:line:temp:81362]]")
+
+
+def test_records_of_two_residents_and_no_name_add_nothing() -> None:
+    other = {**OBS_ONLY[1], "ref": "S3", "resident_id": "81139", "resident": "David Stirling"}
+    evidence = [OBS_ONLY[0], other]
+    assert subject(TABLE_ANSWER, evidence) is None
+    assert with_companions(TABLE_ANSWER, METRICS, CARDS, evidence) == TABLE_ANSWER

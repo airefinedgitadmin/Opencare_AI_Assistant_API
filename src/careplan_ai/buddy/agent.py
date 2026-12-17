@@ -48,7 +48,11 @@ ANSWER_PROMPT = "agent_answer_prompt.md"
 READER_PROMPT = "agent_reader_prompt.md"
 
 # The fields that say which record a fact comes from, kept when a record is read down to a fact.
-_IDENTIFYING = ("ref", "resident", "when", "date", "type", "chart", "name", "pathway", "title")
+# resident_id too (17/12/2026): without it a fact read from a resident's records lost who it was
+# about, and no chart could be added for them.
+_IDENTIFYING = (
+    "ref", "resident_id", "resident", "when", "date", "type", "chart", "name", "pathway", "title",
+)
 # Progress words per tool, for the line the chat shows while Buddy works.
 _PROGRESS = {
     "find_residents": "residents",
