@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile,
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from careplan_ai.api.dependencies import require_api_key
-from careplan_ai.buddy import agent, handover, kb, streaming
+from careplan_ai.buddy import agent, handover, kb, streaming, wellbeing
 from careplan_ai.buddy.agent_schemas import AgentStepRequest, AgentStepResponse
 from careplan_ai.buddy.kb import KbIndexResult
 from careplan_ai.buddy.orchestrator import memory, run
@@ -198,4 +198,24 @@ async def buddy_handover_improve(
     try:
         return await handover.improve(payload)
     except handover.HandoverAiUnavailable:
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=AI_UNAVAILABLE)
+
+
+@router.post(
+    "/wellbeing/summary",
+    response_model=wellbeing.SummaryResponse,
+    responses={503: {"description": "The model failed or took too long"}},
+)
+@limiter.limit(generation_limit_value)
+async def buddy_wellbeing_summary(
+    request: Request,
+    payload: wellbeing.SummaryRequest,
+    _: None = Depends(require_api_key),
+) -> wellbeing.SummaryResponse | JSONResponse:
+    """OPENCARE-144: the wording of a resident's well-being summary, figures as placeholders that
+    Java fills from the records, and the significant notes as key events. Nothing is saved here."""
+    try:
+        return await wellbeing.summarise(payload)
+    except wellbeing.WellbeingAiUnavailable:
+        # Java falls back to its own default wording for each fact.
         return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=AI_UNAVAILABLE)

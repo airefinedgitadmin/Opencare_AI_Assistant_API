@@ -218,6 +218,37 @@ class Settings(BaseSettings):
     handover_timeout_seconds: float = Field(default=90.0, gt=0)
     # One model try.
     handover_llm_timeout_seconds: float = Field(default=80.0, gt=0)
+    # --- Well-being Summary (OPENCARE-144): /buddy/wellbeing/summary ---
+    # One structured call for the summary lines and key events; it runs in Java's background job.
+    wellbeing_timeout_seconds: float = Field(default=90.0, gt=0)
+    wellbeing_llm_timeout_seconds: float = Field(default=80.0, gt=0)
+    # Lines kept at most. Below Java's minimum, Java adds the facts' own wording (not here, so a
+    # summary is only marked AI assisted when the model's wording survived).
+    wellbeing_max_lines: int = Field(default=8, ge=1)
+    # Java drops a longer line, so it is dropped here too.
+    wellbeing_line_max_chars: int = Field(default=300, ge=20)
+    # A shorter quote is not evidence (a single letter is "in" every note).
+    wellbeing_quote_min_chars: int = Field(default=8, ge=1)
+    # A figure written as a word is still an invented figure (lines and event labels).
+    wellbeing_number_words: str = (
+        r"\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+        r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|"
+        r"seventy|eighty|ninety|hundred|thousand|million|once|twice|thrice|half|halved|double|"
+        r"doubled|triple|tripled|quarter|dozen|percent|per cent|first|second|third|fourth|fifth|"
+        r"sixth|seventh|eighth|ninth|tenth|january|february|march|april|june|july|august|"
+        r"september|october|november|december)\b"
+    )
+    # Never in a summary line: links, e-mail addresses, advice (the summary reports, never advises).
+    wellbeing_banned_words: str = (
+        r"(https?://|www\.|[\w.+-]+@[\w-]+\.\w|\b(should|consider\w*|recommend\w*|advis\w*|"
+        r"must|need to|needs to)\b)"
+    )
+    # Wording that says "better" - not allowed on a worse or unchanged fact.
+    wellbeing_better_words: str = (
+        r"\b(improv\w*|better|excellent|good|great|healthier|reassuring|positive\w*)\b"
+    )
+    # Wording that says "worse" - not allowed on a better or unchanged fact.
+    wellbeing_worse_words: str = r"\b(wors\w*|declin\w*|deteriorat\w*|poor\w*|concern\w*)\b"
     # Turns of the current chat sent with each question, and sources kept from an answer.
     buddy_history_turns: int = Field(default=6, ge=0)
     buddy_max_sources: int = Field(default=5, ge=1)
