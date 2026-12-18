@@ -218,6 +218,13 @@ class Settings(BaseSettings):
     handover_timeout_seconds: float = Field(default=90.0, gt=0)
     # One model try.
     handover_llm_timeout_seconds: float = Field(default=80.0, gt=0)
+    # --- Well-being Summary (OPENCARE-144): /buddy/wellbeing/summary ---
+    # One structured call for the summary lines and key events; it runs in Java's background job.
+    wellbeing_timeout_seconds: float = Field(default=90.0, gt=0)
+    wellbeing_llm_timeout_seconds: float = Field(default=80.0, gt=0)
+    # Lines kept; below the minimum, unused facts' default wording is added.
+    wellbeing_min_lines: int = Field(default=4, ge=0)
+    wellbeing_max_lines: int = Field(default=8, ge=1)
     # Turns of the current chat sent with each question, and sources kept from an answer.
     buddy_history_turns: int = Field(default=6, ge=0)
     buddy_max_sources: int = Field(default=5, ge=1)

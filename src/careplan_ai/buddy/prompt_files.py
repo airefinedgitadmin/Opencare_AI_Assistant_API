@@ -8,6 +8,8 @@ The prompt wording lives in files, not in code, so it can be changed without a r
                         Open Care release; filled into ${open_care_guide}
     handover_draft_prompt.md / handover_improve_prompt.md
                         AI assisted handover notes (OPENCARE-137, buddy/handover.py)
+    wellbeing_summary_prompt.md
+                        AI assisted Well-being Summary (OPENCARE-144, buddy/wellbeing.py)
 
 They ship in the package's prompts/ folder; CAREPLAN_AI_BUDDY_PROMPT_DIR points the service
 at another folder holding the same file names.
