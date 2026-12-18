@@ -6,13 +6,16 @@ writes the wording, with the figures as {placeholders} that Java fills from the 
 significant notes as key events. Deterministic checks, not only the prompt, decide what goes back:
 
 - a line must name a fact sent (else dropped), at most one line per fact (the first);
-- a line may use only that fact's placeholders, and no digit may be left once they are removed
-  (else dropped) - the model never writes, rounds or invents a figure;
+- a line may use only that fact's placeholders, and no digit, number word or stray brace may be
+  left once they are removed (else dropped) - the model never writes, rounds or invents a figure;
+- a line may not hold a link, an e-mail address or advice, nor say the opposite of its fact's
+  direction (e.g. "improved" on a worse fact), and is at most wellbeing_line_max_chars long;
 - a source must be a record sent (else dropped); a quote is kept only when it is an exact part of
-  that record's text;
-- events must be records sent, labels short and without digits, at most ten, no repeats;
-- lines are ordered worse, better, same (stable), capped at wellbeing_max_lines; when fewer than
-  wellbeing_min_lines are left, unused facts' default wording is added (worse, better, same).
+  that record's text and at least wellbeing_quote_min_chars long;
+- events must be records sent, labels short and without digits or number words, at most ten, no
+  repeats;
+- lines are ordered worse, better, same (stable), capped at wellbeing_max_lines. Too few lines are
+  left for Java to make up from the facts' own wording, so Java knows which wording is the model's.
 """
 
 import asyncio
@@ -34,6 +37,9 @@ SUMMARY_PROMPT = "wellbeing_summary_prompt.md"
 DIRECTIONS = ("worse", "better", "same")
 EVENT_LABEL_MAX = 80
 EVENTS_MAX = 10
+FACTS_MAX = 100
+RECORDS_MAX = 1000
+RECORD_TEXT_MAX = 8000
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_]+)\}")
 _DIGIT = re.compile(r"\d")
@@ -69,14 +75,14 @@ class WellbeingRecord(BaseModel):
     type: str = ""
     local_date: str = ""
     local_time: str = ""
-    text: str = ""
+    text: str = Field(default="", max_length=RECORD_TEXT_MAX)
 
 
 class SummaryRequest(BaseModel):
     request_id: str = ""
     period: Period = Field(default_factory=Period)
-    facts: list[Fact] = Field(default_factory=list)
-    records: list[WellbeingRecord] = Field(default_factory=list)
+    facts: list[Fact] = Field(default_factory=list, max_length=FACTS_MAX)
+    records: list[WellbeingRecord] = Field(default_factory=list, max_length=RECORDS_MAX)
 
 
 class Source(BaseModel):
@@ -134,11 +140,36 @@ class ModelSummary(BaseModel):
 
 
 def placeholders_ok(text: str, allowed: set[str]) -> bool:
-    """Only the fact's own placeholders, and no digit left once they are taken out."""
+    """Only the fact's own placeholders; no digit, number word or stray brace once they are out."""
     names = _PLACEHOLDER.findall(text)
     if any(n not in allowed for n in names):
         return False
-    return not _DIGIT.search(_PLACEHOLDER.sub("", text))
+    rest = _PLACEHOLDER.sub("", text)
+    return not (_DIGIT.search(rest) or "{" in rest or "}" in rest or _number_word(rest))
+
+
+def _pattern(regex: str) -> re.Pattern[str]:
+    return re.compile(regex, re.IGNORECASE)
+
+
+def _number_word(text: str) -> bool:
+    return bool(_pattern(get_settings().wellbeing_number_words).search(text))
+
+
+def wording_ok(text: str, direction: str) -> bool:
+    """No link, e-mail or advice; no wording that says the opposite of the fact's direction."""
+    settings = get_settings()
+    if len(text) > settings.wellbeing_line_max_chars:
+        return False
+    if _pattern(settings.wellbeing_banned_words).search(text):
+        return False
+    says_better = bool(_pattern(settings.wellbeing_better_words).search(text))
+    says_worse = bool(_pattern(settings.wellbeing_worse_words).search(text))
+    if direction == "worse":
+        return not says_better
+    if direction == "better":
+        return not says_worse
+    return not (says_better or says_worse)
 
 
 def _sources(line: ModelLine, records: dict[str, str]) -> list[Source]:
@@ -148,7 +179,8 @@ def _sources(line: ModelLine, records: dict[str, str]) -> list[Source]:
         if sid not in records or any(x.id == sid for x in out):
             continue
         quote = (s.quote or "").strip()
-        out.append(Source(id=sid, quote=quote if quote and quote in records[sid] else None))
+        exact = len(quote) >= get_settings().wellbeing_quote_min_chars and quote in records[sid]
+        out.append(Source(id=sid, quote=quote if exact else None))
     return out
 
 
@@ -163,6 +195,7 @@ def _events(model: ModelSummary, records: dict[str, str]) -> list[Event]:
             or not label
             or len(label) > EVENT_LABEL_MAX
             or _DIGIT.search(label)
+            or _number_word(label)
         ):
             continue
         out.append(Event(id=eid, label=label))
@@ -182,19 +215,15 @@ def check_summary(req: SummaryRequest, model: ModelSummary) -> SummaryResponse:
         if fact is None or key in kept:
             continue
         text = clean_line(line.text)
-        if not text or not placeholders_ok(text, set(fact.values)):
+        if (
+            not text
+            or not placeholders_ok(text, set(fact.values))
+            or not wording_ok(text, fact.direction)
+        ):
             continue
         kept[key] = SummaryLine(fact_key=key, text=text, sources=_sources(line, records))
     rank = {d: i for i, d in enumerate(DIRECTIONS)}
     lines = sorted(kept.values(), key=lambda x: rank[facts[x.fact_key].direction])
-    if len(lines) < settings.wellbeing_min_lines:
-        unused = sorted(
-            (f for f in req.facts if f.key not in kept and clean_line(f.default_text)),
-            key=lambda f: rank[f.direction],
-        )
-        for f in unused[: settings.wellbeing_min_lines - len(lines)]:
-            lines.append(SummaryLine(fact_key=f.key, text=clean_line(f.default_text)))
-        lines.sort(key=lambda x: rank[facts[x.fact_key].direction])
     return SummaryResponse(
         lines=lines[: settings.wellbeing_max_lines], events=_events(model, records)
     )

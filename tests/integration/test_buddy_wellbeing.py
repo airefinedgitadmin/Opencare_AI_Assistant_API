@@ -117,14 +117,41 @@ def test_a_line_with_a_written_number_or_unknown_placeholder_or_fact_is_dropped(
         ModelLine(fact_key="mood", text="   "),
     ]))
     body = _post(_request()).json()
-    # falls from the model; then defaults for the unused facts, worse first, up to four lines.
+    # only the model's own line that passed; Java adds the facts' wording up to its minimum, so
+    # it knows which wording is the model's.
     assert [(line["fact_key"], line["text"]) for line in body["lines"]] == [
-        ("fluid", "Fluid intake averaged 990 ml a day against a 1,500 ml target."),
-        ("weight", "Weight 58.2 kg, down 1.4 kg."),
         ("falls", "No falls, down from {falls_before}."),
-        ("food", "Ate about 75% of meals, as before."),
     ]
-    assert all(line["sources"] == [] for line in body["lines"] if line["fact_key"] != "falls")
+
+
+@pytest.mark.parametrize("fact_key,text", [
+    ("fluid", "Fluid intake was about nine hundred ml, below {fluid_target}."),
+    ("fluid", "Fluid intake improved to {fluid_avg} ml."),
+    ("falls", "Falls got worse than {falls_before} before."),
+    ("food", "Ate about {eaten}% of meals, an improvement."),
+    ("food", "Ate about {eaten}% of meals; see https://example.com"),
+    ("fluid", "Staff should offer more drinks than {fluid_avg} ml."),
+    ("weight", "Weight {weight kg} stable {change"),
+    ("mood", "Settled. " + "Calm. " * 60),
+])
+def test_number_words_advice_links_contradictions_and_stray_braces_are_dropped(
+    base_env: None, monkeypatch: pytest.MonkeyPatch, fact_key: str, text: str
+) -> None:
+    _fake(monkeypatch, ModelSummary(lines=[ModelLine(fact_key=fact_key, text=text)]))
+    assert _post(_request()).json()["lines"] == []
+
+
+def test_short_quotes_are_not_evidence_and_events_have_no_number_words(
+    base_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake(monkeypatch, ModelSummary(
+        lines=[ModelLine(fact_key="mood", text="Settled and calm.",
+                         sources=[ModelSource(id="note:12", quote="e")])],
+        events=[ModelEvent(id="note:11", label="Hospital admission on the third of March")],
+    ))
+    body = _post(_request()).json()
+    assert body["lines"][0]["sources"] == [{"id": "note:12", "quote": None}]
+    assert body["events"] == []
 
 
 def test_sources_must_be_records_sent_and_quotes_exact(
@@ -230,8 +257,10 @@ def test_wellbeing_has_its_own_time_limits(
     assert response.status_code == 503
 
 
-def test_placeholders_ok() -> None:
+def test_placeholders_ok(base_env: None) -> None:
     assert placeholders_ok("Averaged {fluid_avg} ml", {"fluid_avg"})
     assert not placeholders_ok("Averaged {fluid_avg} ml over 30 days", {"fluid_avg"})
     assert not placeholders_ok("Averaged {other} ml", {"fluid_avg"})
     assert placeholders_ok("No change.", set())
+    assert not placeholders_ok("Averaged {fluid_avg} ml, about twice the target", {"fluid_avg"})
+    assert not placeholders_ok("Averaged {fluid_avg ml", {"fluid_avg"})
